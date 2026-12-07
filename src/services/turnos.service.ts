@@ -1,7 +1,8 @@
 import { tenantFetch as fetch } from '@/lib/tenant-fetch';
 import { getAuthHeaders } from "@/lib/auth";
 import { OpenTurnoSchemaType, CloseTurnoSchemaType } from "@/schemas/turno.schema";
-import { CashContext, CobrosEfectivoTurno, ConciliacionCaja, EstadiaAbiertaTurno, ResumenHistorialTurnos, Turno } from "@/types/turno.type";
+import { CashContext, CobrosEfectivoTurno, ComparacionConteo, ConciliacionCaja, EstadiaAbiertaTurno, ResumenHistorialTurnos, Turno } from "@/types/turno.type";
+import type { ConteoBillete } from '@/utils/conteo-billetes';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -66,6 +67,19 @@ export const closeTurno = async (id: string, payload: CloseTurnoSchemaType, auth
     return null;
   }
 };
+
+// «Comparar con lo esperado»: el servidor resta con el saldo de ese momento. El cierre manda el
+// esperado que vuelve acá; si entró algo mientras se contaba, pide comparar de nuevo.
+export async function compararConteo(id: string, payload: { efectivoContado?: number; desglose?: ConteoBillete[] }): Promise<ComparacionConteo | { error: { code: string; message: string } }> {
+  try {
+    const response = await fetch(`${BASE_URL}/turnos/${id}/comparar`, { method: 'POST', headers: await getAuthHeaders(), body: JSON.stringify(payload) });
+    const data = await response.json();
+    if (response.ok) return data as ComparacionConteo;
+    return { error: { code: data.code || 'UNKNOWN_ERROR', message: data.message || 'No se pudo comparar el conteo.' } };
+  } catch {
+    return { error: { code: 'SIN_CONEXION', message: 'No se pudo comparar: revisá la conexión y volvé a tocar «Comparar».' } };
+  }
+}
 
 export async function getCashContext(): Promise<CashContext> {
   const response = await fetch(`${BASE_URL}/turnos/caja`, { headers: await getAuthHeaders(), cache: 'no-store' });

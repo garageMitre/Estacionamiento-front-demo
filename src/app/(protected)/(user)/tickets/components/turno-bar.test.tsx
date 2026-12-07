@@ -11,6 +11,7 @@ import { TurnoBar, CashMovementForm } from './turno-bar';
 import { addCashMovementAction } from '@/actions/turnos/cajas.action';
 import { getEstadiasAbiertasTurnoAction } from '@/actions/turnos/estadias-abiertas.action';
 import { getConciliacionAction } from '@/actions/turnos/conciliacion.action';
+import { compararConteoAction } from '@/actions/turnos/comparar-conteo.action';
 jest.mock('next-auth/react', () => ({ useSession: jest.fn() }));
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/tickets' }));
 jest.mock('@/actions/turnos/cash-context.action', () => ({ getCashContextAction: jest.fn() }));
@@ -20,12 +21,19 @@ jest.mock('@/actions/turnos/cajas.action', () => ({ addCashMovementAction: jest.
 jest.mock('@/lib/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock('@/actions/turnos/estadias-abiertas.action', () => ({ getEstadiasAbiertasTurnoAction: jest.fn().mockResolvedValue([]) }));
 jest.mock('@/actions/turnos/conciliacion.action', () => ({ getConciliacionAction: jest.fn().mockResolvedValue(null) }));
+jest.mock('@/actions/turnos/comparar-conteo.action', () => ({ compararConteoAction: jest.fn() }));
+// El servidor compara con el saldo de la caja del turno: acá, el efectivoDisponible del contexto simulado.
+const esperadoSimulado = async (id: string) => {
+  const ctx = (await jest.mocked(getCashContextAction).mock.results.at(-1)?.value)?.context as CashContext | undefined;
+  const turno = ctx?.active?.id === id ? ctx.active : ctx?.openTurnos.find(x => x.id === id);
+  return turno?.efectivoDisponible ?? 900;
+};
 // Con la suite completa corriendo en paralelo, recargar la caja puede tardar más de 1 s.
 configure({ asyncUtilTimeout: 4000 });
 const user = { id: 'yo', email: 'yo@test', firstName: 'Ana', lastName: 'López', role: 'ADMIN' };
 const other = { id: 'otro', email: 'otro@test', firstName: 'Luis', lastName: 'Pérez', role: 'USER' };
 const caja = { id: 'principal', nombre: 'Caja principal', principal: true, activa: true, session: null, pending: { id: 'cierre-de-luis', efectivoParaSiguiente: 40000 }, legacyPending: null, efectivoDisponible: 40000, traspaso: { operador: 'Luis Pérez', fechaCierre: '2026-10-05T10:00:00Z', vehiculosDejados: 10, vehiculosActivos: 10 }, operadores: [] } as unknown as CajaContext;
-const shift = (owner = user, shared = false): OpenTurno => ({ id: owner.id + '-turno', usuarioApertura: owner, nombre: owner.firstName, fechaApertura: '2026-10-05T10:00:00Z', estado: 'ABIERTO', caja, cajaId: caja.id, cashSessionId: 'sesion', efectivoDisponible: 900, requiereArqueo: !shared, usuariosEnCaja: shared ? 2 : 1 } as unknown as OpenTurno);
+const shift = (owner = user): OpenTurno => ({ id: owner.id + '-turno', usuarioApertura: owner, nombre: owner.firstName, fechaApertura: '2026-10-05T10:00:00Z', estado: 'ABIERTO', caja, cajaId: caja.id, cashSessionId: 'sesion', efectivoDisponible: 900 } as unknown as OpenTurno);
 const context = (active: OpenTurno | null = null): CashContext => ({ active, pending: null, efectivoDisponible: active ? 900 : 40000, openTurnos: [shift(other)], cajas: [caja], multipleShiftsEnabled: false });
 // Arqueo ciego por billetes: no hay atajo con el importe esperado; se escribe cuántos hay de cada
 // denominación (acá, el menor número de billetes que da el monto).
@@ -66,17 +74,25 @@ const contar = async (monto: number) => {
   if (screen.queryByLabelText('$ 20.000')) await cargarBilletes(monto); else await escribirTotal(monto);
   // El arqueo es ciego hasta comparar; si ya se comparó (corrección), el botón no está.
   const comparar = screen.queryByRole('button', { name: 'Comparar con lo esperado' });
-  if (comparar) fireEvent.click(comparar);
+  if (comparar) {
+    fireEvent.click(comparar);
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Compar/ })).not.toBeInTheDocument());
+  }
+};
+// «Comparar» le pregunta al servidor: se espera a que llegue el resultado.
+const compararYEsperar = async () => {
+  fireEvent.click(screen.getByRole('button', { name: /^Comparar con lo esperado$/ }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Compar/ })).not.toBeInTheDocument());
 };
 // La apertura con un cierre anterior también es ciega: lo que dejó aparece al comparar.
 const compararRecibido = () => fireEvent.click(screen.getByRole('button', { name: 'Comparar con lo que dejó' }));
-// Conteo de relevo al sumarse o al dejar una caja compartida.
-const contarRelevoCorregido = (monto: number) => fireEvent.change(screen.getByLabelText('Efectivo que contaste'), { target: { value: String(monto) } });
-const contarRelevo = (monto: number) => {
-  fireEvent.change(screen.getByLabelText('Efectivo que contaste'), { target: { value: String(monto) } });
-  fireEvent.click(screen.getByRole('button', { name: 'Comparar con lo esperado' }));
-};
-beforeEach(() => { jest.clearAllMocks(); jest.mocked(useSession).mockReturnValue({ data: { user }, status: 'authenticated' } as ReturnType<typeof useSession>); jest.mocked(getCashContextAction).mockResolvedValue({ context: context() }); jest.mocked(openTurnoAction).mockResolvedValue({ error: 'Prueba' }); jest.mocked(closeTurnoAction).mockResolvedValue({ error: 'Prueba' }); });
+beforeEach(() => { jest.clearAllMocks(); jest.mocked(useSession).mockReturnValue({ data: { user }, status: 'authenticated' } as ReturnType<typeof useSession>); jest.mocked(getCashContextAction).mockResolvedValue({ context: context() }); jest.mocked(openTurnoAction).mockResolvedValue({ error: 'Prueba' }); jest.mocked(closeTurnoAction).mockResolvedValue({ error: 'Prueba' });
+  jest.mocked(compararConteoAction).mockImplementation(async (id, conteo) => {
+    const esperado = await esperadoSimulado(id);
+    const contado = conteo.efectivoContado ?? (conteo.desglose ?? []).reduce((s, f) => s + f.denominacion * f.cantidad, 0);
+    return { contado, esperado, diferencia: esperado - contado };
+  });
+});
 
 test('exige confirmar el fondo del último cierre antes de abrir la caja', async () => {
   render(<TurnoBar />);
@@ -185,44 +201,25 @@ test('incluso sin fondo anterior exige elegir cero y vuelve a pedir confirmació
   await waitFor(() => expect(openTurnoAction).toHaveBeenCalledWith(expect.objectContaining({ fondoInicial: 0 })));
 });
 
-test('al unirse a la caja abierta no vuelve a cargar el fondo', async () => {
-  jest.mocked(getCashContextAction).mockResolvedValue({ context: { ...context(), multipleShiftsEnabled: true, cajas: [{ ...caja, session: { id: 'compartida' } as CajaContext['session'], operadores: [{ turnoId: 'otro-turno', id: 'otro', nombre: 'Luis Pérez' }] }] } });
+test('una caja en uso es de quien la abrió: dice quién la tiene y no deja abrir otro turno en ella', async () => {
+  jest.mocked(getCashContextAction).mockResolvedValue({ context: { ...context(), multipleShiftsEnabled: true, cajas: [{ ...caja, session: { id: 'de-luis' } as CajaContext['session'], efectivoDisponible: null, operadores: [{ turnoId: 'otro-turno', id: 'otro', nombre: 'Luis Pérez' }] }] } });
   render(<TurnoBar />); fireEvent.click(screen.getByRole('button', { name: 'Abrir mi turno' }));
-  expect(await screen.findByText('Te vas a unir a una caja abierta')).toBeInTheDocument();
+  expect(await screen.findByText('Caja principal la está usando Luis Pérez.')).toBeInTheDocument();
   expect(screen.queryByLabelText('Efectivo que recibís')).not.toBeInTheDocument();
-  // Sumarse pide contar el cajón (sin mover dinero), ciego hasta comparar.
-  const submit = await screen.findByRole('button', { name: /^Abrir mi turno en esta caja/ });
+  const submit = await screen.findByRole('button', { name: /^Abrir caja y mi turno/ });
   expect(submit).toBeDisabled();
-  contarRelevo(39000);
-  expect(screen.getByLabelText('Motivo de la diferencia')).toBeInTheDocument();
-  contarRelevoCorregido(40000);
-  await waitFor(() => expect(submit).toBeEnabled()); fireEvent.click(submit);
-  await waitFor(() => expect(openTurnoAction).toHaveBeenCalledWith(expect.objectContaining({ fondoInicial: 0, sesionActivaId: 'compartida', conteoRelevo: 40000 })));
-});
-
-test('si comparte caja cierra sólo su turno sin pedir efectivo contado', async () => {
-  jest.mocked(getCashContextAction).mockResolvedValue({ context: context(shift(user, true)) });
-  render(<TurnoBar />); fireEvent.click(await screen.findByRole('button', { name: 'Mi turno' }));
-  const close = await screen.findByRole('button', { name: 'Cerrar sólo mi turno' }); await waitFor(() => expect(close).toBeEnabled()); fireEvent.click(close);
-  expect(screen.queryByLabelText('$ 20.000')).not.toBeInTheDocument();
-  expect(await screen.findByRole('heading', { name: 'Cerrás solo tu turno' })).toBeInTheDocument();
-  // Deja la caja y otros siguen: cuenta el cajón (conteo de relevo), sin arqueo.
-  const confirmar = screen.getByRole('button', { name: /^Confirmar cierre de turno(?! y caja)/ });
-  contarRelevo(900);
-  // Se habilita cuando terminó de cargar el repaso de los vehículos que siguen adentro.
-  await waitFor(() => expect(confirmar).toBeEnabled()); fireEvent.click(confirmar);
-  await waitFor(() => expect(closeTurnoAction).toHaveBeenCalledWith('yo-turno', expect.objectContaining({ cerrarCaja: false, conteoRelevo: 900 })));
-  expect(jest.mocked(closeTurnoAction).mock.calls[0][1]).not.toHaveProperty('efectivoContado');
+  expect(submit).toHaveTextContent('Elegí una caja libre');
+  expect(openTurnoAction).not.toHaveBeenCalled();
 });
 
 test('para cerrar hay que marcar los autos de más de 4 horas como que siguen, o cobrarlos', async () => {
   jest.mocked(getEstadiasAbiertasTurnoAction).mockResolvedValueOnce([
     { id: 'vieja', patente: 'AF876EB', vehicleType: 'AUTO', entryDay: '2026-10-05', entryTime: '07:11:00', anticipo: 0 },
   ]);
-  jest.mocked(getCashContextAction).mockResolvedValue({ context: context(shift(user, true)) });
+  jest.mocked(getCashContextAction).mockResolvedValue({ context: context(shift()) });
   const onCobrarEstadia = jest.fn();
   render(<TurnoBar onCobrarEstadia={onCobrarEstadia} />); fireEvent.click(await screen.findByRole('button', { name: 'Mi turno' }));
-  const close = await screen.findByRole('button', { name: 'Cerrar sólo mi turno' }); await waitFor(() => expect(close).toBeEnabled()); fireEvent.click(close);
+  const close = await screen.findByRole('button', { name: 'Cerrar mi turno y contar la caja' }); await waitFor(() => expect(close).toBeEnabled()); fireEvent.click(close);
   // Primer paso del cierre: solo los autos. «Seguir» espera a que estén todos revisados.
   expect(await screen.findByRole('heading', { name: '¿Sigue en la playa?' })).toBeInTheDocument();
   const seguir = screen.getByRole('button', { name: /^Seguir/ });
@@ -233,9 +230,7 @@ test('para cerrar hay que marcar los autos de más de 4 horas como que siguen, o
   fireEvent.click(screen.getByRole('button', { name: 'AF876EB: sigue en la playa' }));
   await waitFor(() => expect(seguir).toBeEnabled());
   fireEvent.click(seguir);
-  const confirmar = await screen.findByRole('button', { name: /^Confirmar cierre de turno(?! y caja)/ });
-  contarRelevo(900);
-  await waitFor(() => expect(confirmar).toBeEnabled());
+  expect(await screen.findByRole('heading', { name: '¿Cuánto efectivo hay en el cajón?' })).toBeInTheDocument();
   // Se puede volver a los autos y cobrar el que se fue.
   fireEvent.click(screen.getByRole('button', { name: 'Volver a los autos' }));
   fireEvent.click(screen.getByRole('button', { name: 'AF876EB: se fue, cobrar' }));
@@ -284,7 +279,7 @@ test('el administrador cierra el último turno con arqueo y motivo, preservando 
   // Cierra el turno de otro: se dice de quién y no «lo que recibiste».
   expect(screen.getByText('Turno de Luis')).toBeInTheDocument();
   expect(screen.getByRole('note')).not.toHaveTextContent('recibiste');
-  fireEvent.click(screen.getByRole('button', { name: 'Comparar con lo esperado' }));
+  await compararYEsperar();
   dejar(0);
   const submit = await screen.findByRole('button', { name: /^Confirmar cierre de turno y caja/ }); expect(submit).toBeDisabled(); fireEvent.change(screen.getByLabelText('¿Por qué cerrás el turno de otra persona?'), { target: { value: 'Fin de jornada' } }); fireEvent.click(submit);
   await waitFor(() => expect(closeTurnoAction).toHaveBeenCalledWith('otro-turno', expect.objectContaining({ cerrarCaja: true, efectivoContado: 900, efectivoEsperado: 900, motivoCierreForzado: 'Fin de jornada', desglose: desgloseDe(900) })));
@@ -329,7 +324,7 @@ test('arqueo ciego: el esperado aparece después de cargar lo contado y la difer
   // Escribir no alcanza: con cualquier número se averiguaba el esperado. Aparece al comparar.
   expect(screen.queryByText(/esperaba/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Faltan/)).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Comparar con lo esperado' }));
+  await compararYEsperar();
   // El resultado, una sola vez y en grande: cuánto falta, lo contado y lo esperado.
   const resultado = screen.getByRole('status');
   expect(resultado).toHaveTextContent(/Faltan .*100/);
@@ -409,7 +404,8 @@ test('antes de contar, el botón pide el importe; si coincide no hay motivos rá
 });
 
 test('si hay menos que el fondo sugerido, propone dejar todo sin exigir ese fondo', async () => {
-  jest.mocked(getCashContextAction).mockResolvedValue({ context: context(shift()) });
+  // El fondo sugerido es el de la caja (ya no hay uno inventado si la caja no lo trae).
+  jest.mocked(getCashContextAction).mockResolvedValue({ context: context({ ...shift(), fondoObjetivo: 15000 } as OpenTurno) });
   render(<TurnoBar />); fireEvent.click(await screen.findByRole('button', { name: 'Mi turno' }));
   const close = await screen.findByRole('button', { name: 'Cerrar mi turno y contar la caja' });
   await waitFor(() => expect(close).toBeEnabled()); fireEvent.click(close);
@@ -498,7 +494,7 @@ test('el selector permite elegir otra caja y utiliza exclusivamente su fondo', a
   fireEvent.change(screen.getByLabelText('Efectivo que recibís'), { target: { value: '40000' } });
   expect(screen.getByLabelText('Efectivo que recibís')).toHaveValue(40000);
   fireEvent.keyDown(select, { key: 'ArrowDown' });
-  const option = await screen.findByRole('option', { name: 'Entrada lateral · Disponible' });
+  const option = await screen.findByRole('option', { name: 'Entrada lateral · Libre' });
   if (process.env.TURNOS_VISUAL_QA) writeFileSync('../estacionamiento-back-demo/.tmp/turnos-select.html', document.body.innerHTML);
   fireEvent.click(option);
   await waitFor(() => expect(screen.getByLabelText('Efectivo que recibís')).toHaveValue(null));
@@ -733,7 +729,7 @@ test('arqueo: la conciliación se pide recién al comparar y se envía el primer
   await cargarBilletes(800);
   // Antes de comparar no viaja nada de lo esperado.
   expect(getConciliacionAction).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Comparar con lo esperado' }));
+  await compararYEsperar();
   expect(getConciliacionAction).toHaveBeenCalledWith('yo-turno');
   // Vio «Faltan $100», volvió a contar y corrigió a lo esperado: el cierre lleva los dos importes.
   fireEvent.click(screen.getByRole('button', { name: 'Volver a contar' }));
@@ -757,7 +753,7 @@ test('un doble clic en «Comparar» no cierra la caja: primero se ve cuánto se 
   comparar.focus();
   fireEvent.click(comparar, { detail: 1 });
   // «Confirmar» aparece en el mismo lugar, pero es otro botón y el foco pasa al resultado.
-  const confirmar = screen.getByRole('button', { name: /^Confirmar cierre de turno y caja/ });
+  const confirmar = await screen.findByRole('button', { name: /^Confirmar cierre de turno y caja/ });
   expect(confirmar).not.toBe(comparar);
   expect(confirmar).not.toHaveFocus();
   expect(screen.getByText('Coincide').closest('[role="status"]')).toHaveFocus();

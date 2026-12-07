@@ -21,7 +21,7 @@ export function CajaActions({ shiftsEnabled = false }: { shiftsEnabled?: boolean
   const cajas = context?.cajas ?? [];
   const legacy = turnos.filter(t => !t.cashSessionId);
   const abiertas = cajas.filter(c => c.session).length;
-  const total = cajas.filter(c => c.session).reduce((sum, c) => sum + c.efectivoDisponible, 0) + legacy.reduce((sum, t) => sum + t.efectivoDisponible, 0);
+  const total = cajas.filter(c => c.session).reduce((sum, c) => sum + (c.efectivoDisponible ?? 0), 0) + legacy.reduce((sum, t) => sum + (t.efectivoDisponible ?? 0), 0);
   return <div className="space-y-10">
     <section data-tour="caja-turno" className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[22px] border border-gm-yellow/25 bg-gradient-to-br from-gm-yellow/[0.10] via-gm-yellow/[0.03] to-transparent p-5 sm:p-6">
       <div className="flex min-w-0 items-start gap-4">
@@ -29,7 +29,7 @@ export function CajaActions({ shiftsEnabled = false }: { shiftsEnabled?: boolean
         <div className="min-w-0">
           {/* El estado del turno es el título; antes llevaba encima el rótulo «MI TURNO». */}
           <h2 className="text-lg font-bold leading-snug">{context?.active ? 'Tenés un turno en curso' : 'Abrí tu turno para trabajar en una caja'}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Las operaciones se guardan por usuario. El último operador cuenta y cierra la caja.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Cada caja la usa una persona por vez: al cerrar el turno se cuenta y se cierra la caja.</p>
         </div>
       </div>
       <TurnoBar revision={revision} variant="primary" />
@@ -37,7 +37,7 @@ export function CajaActions({ shiftsEnabled = false }: { shiftsEnabled?: boolean
 
     <section className="space-y-5" aria-busy={loading}>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-xl font-bold tracking-tight">Cajas y turnos abiertos</h2><p className="mt-1 text-sm text-muted-foreground">Podés cerrar el turno de cualquier usuario con un motivo. El último operador cuenta y cierra su caja.</p></div>
+        <div><h2 className="text-xl font-bold tracking-tight">Cajas y turnos abiertos</h2><p className="mt-1 text-sm text-muted-foreground">Podés cerrar el turno de cualquier usuario con un motivo, contando su caja.</p></div>
         <div className="flex flex-wrap gap-2">
           {/* «Planilla diaria» ya está en el encabezado de Caja: el segundo botón abría lo mismo. */}
           <Button variant="outline" size="sm" className="rounded-xl" onClick={update} disabled={loading}><RefreshCw className={'size-4 ' + (loading ? 'animate-spin' : '')} aria-hidden />Actualizar</Button>
@@ -52,30 +52,29 @@ export function CajaActions({ shiftsEnabled = false }: { shiftsEnabled?: boolean
           </dl>
           <p className="px-1 text-xs text-muted-foreground">El efectivo se suma una sola vez por caja. Incluye fondos iniciales; la recaudación del día está en la planilla.</p>
         </div>
-        {legacy.length > 0 && <div className="space-y-3 rounded-2xl border border-gm-atencion/40 bg-gm-atencion/[0.05] p-4"><div><p className="text-sm font-semibold">Turnos anteriores pendientes de cierre</p><p className="mt-1 text-xs text-muted-foreground">Contá el efectivo y cerralos antes de abrir una caja nueva.</p></div><ul className="divide-y divide-gm-atencion/20">{legacy.map(t => <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5"><span className="flex items-center gap-3"><Iniciales nombre={t.nombre} className="size-8 text-[11px]" /><span className="text-sm">{t.nombre} · <span className="tabular-nums">{money(t.efectivoDisponible)}</span></span></span><TurnoBar turnoId={t.id} revision={revision} /></li>)}</ul></div>}
+        {legacy.length > 0 && <div className="space-y-3 rounded-2xl border border-gm-atencion/40 bg-gm-atencion/[0.05] p-4"><div><p className="text-sm font-semibold">Turnos anteriores pendientes de cierre</p><p className="mt-1 text-xs text-muted-foreground">Contá el efectivo y cerralos antes de abrir una caja nueva.</p></div><ul className="divide-y divide-gm-atencion/20">{legacy.map(t => <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5"><span className="flex items-center gap-3"><Iniciales nombre={t.nombre} className="size-8 text-xs" /><span className="text-sm">{t.nombre} · <span className="tabular-nums">{money(t.efectivoDisponible ?? 0)}</span></span></span><TurnoBar turnoId={t.id} revision={revision} /></li>)}</ul></div>}
         <div className="grid items-start gap-4 lg:grid-cols-2">{cajas.map(caja => {
           const operadores = turnos.filter(t => t.cajaId === caja.id);
           return <article key={caja.id} className="overflow-hidden rounded-[22px] border border-gm-line bg-gm-surface-2/50">
             <div className="space-y-4 p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0"><h3 className="text-base font-bold">{caja.nombre}</h3><p className="mt-0.5 text-xs text-muted-foreground">{caja.session ? `${operadores.length} ${operadores.length === 1 ? 'operador' : 'operadores'} trabajando` : 'Sin turnos abiertos'}</p></div>
-                <Pill tono={caja.session ? 'ok' : 'neutro'}>{caja.session ? 'Abierta' : 'Cerrada'}</Pill>
+                <div className="min-w-0"><h3 className="text-base font-bold">{caja.nombre}</h3><p className="mt-0.5 text-xs text-muted-foreground">{caja.session ? `En uso por ${operadores.map(o => o.nombre).join(', ') || 'un operador'}` : 'Libre'}</p></div>
+                <Pill tono={caja.session ? 'ok' : 'neutro'}>{caja.session ? 'En uso' : 'Libre'}</Pill>
               </div>
-              <div><p className="text-xs text-muted-foreground">{caja.session ? 'Efectivo esperado de esta caja' : 'Fondo para la próxima apertura'}</p><Cifra value={caja.efectivoDisponible} className="mt-1.5" /></div>
+              <div><p className="text-xs text-muted-foreground">{caja.session ? 'Efectivo esperado de esta caja' : 'Fondo para la próxima apertura'}</p><Cifra value={caja.efectivoDisponible ?? 0} className="mt-1.5" /></div>
             </div>
             {caja.session ? <>
               {operadores.length > 0 && <ul className="divide-y divide-gm-line border-t border-gm-line">{operadores.map(t => <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                 <div className="flex min-w-0 items-center gap-3">
                   <Iniciales nombre={t.nombre} />
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2"><h4 className="break-words text-sm font-semibold">{t.nombre}</h4>{t.requiereArqueo && <Pill tono="marca" className="h-5 px-2 text-[11px]">Cierra la caja</Pill>}</div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">Saldo de sus operaciones: <span className="tabular-nums">{money(t.efectivoOperado ?? 0)}</span></p>
-                    <p className="sr-only">{t.requiereArqueo ? 'Último operador: cuenta y cierra la caja' : 'Puede cerrar sólo su turno'}</p>
+                    <div className="flex flex-wrap items-center gap-2"><h4 className="break-words text-sm font-semibold">{t.nombre}</h4></div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Cuenta y cierra esta caja al terminar su turno.</p>
                   </div>
                 </div>
                 <TurnoBar turnoId={t.id} revision={revision} />
               </li>)}</ul>}
-              <div className="border-t border-gm-line p-4"><CashMovementForm sesionId={caja.session.id} expected={caja.efectivoDisponible} onUpdated={update} /></div>
+              <div className="border-t border-gm-line p-4"><CashMovementForm sesionId={caja.session.id} expected={caja.efectivoDisponible ?? 0} onUpdated={update} /></div>
             </> : <p className="border-t border-gm-line px-5 py-4 text-sm text-muted-foreground">El próximo usuario recibe el saldo de esta caja. Puede abrir desde Tickets.</p>}
             {!!caja.movimientos?.length && <details className="group border-t border-gm-line text-sm">
               <summary className="cursor-pointer px-5 py-3.5 font-semibold text-muted-foreground transition-colors hover:text-foreground">Retiros y aportes de esta apertura</summary>

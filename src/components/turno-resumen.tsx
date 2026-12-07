@@ -21,12 +21,20 @@ export function TurnoResumenPanel({ turno, sinCobros = false }: { turno: Turno; 
     {!sinCobros && <div className="rounded-2xl border border-gm-line bg-gm-surface-2/50">
       <Etiqueta className="px-4 pt-3.5">Cobros del turno</Etiqueta>
       <dl className="grid divide-y divide-gm-line py-1.5 sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:py-3">
-        <Medio punto="bg-gm-ok" label="Efectivo" value={money(r.efectivoCobrado)} />
-        <Medio punto="bg-sky-400" label="Mercado Pago" value={money(mercadoPago)}>
-          {mercadoPago !== 0 && <span className="mt-1 flex flex-wrap justify-end gap-x-2 text-[11px] font-medium leading-snug text-muted-foreground sm:justify-start"><span>Alias {money(r.mercadoPagoAlias)}</span><span>QR {money(r.mercadoPagoQr)}</span></span>}
+        <Medio punto="bg-gm-ok" label="Efectivo" value={money(r.efectivoCobrado ?? 0)} />
+        <Medio punto="bg-gm-medio-mp" label="Mercado Pago" value={money(mercadoPago)}>
+          {mercadoPago !== 0 && <span className="mt-1 flex flex-wrap justify-end gap-x-2 text-xs font-medium leading-snug text-muted-foreground sm:justify-start"><span>Alias {money(r.mercadoPagoAlias)}</span><span>QR {money(r.mercadoPagoQr)}</span></span>}
         </Medio>
-        <Medio punto="bg-violet-400" label="Transferencias" value={money(r.transferencias)} />
+        <Medio punto="bg-gm-medio-transfer" label="Transferencias" value={money(r.transferencias)} />
       </dl>
+      {/* Lo cobrado queda como al cerrar: lo que entró después (un QR acreditado tarde, una operación
+          sin conexión) se dice aparte y no cambia el arqueo. */}
+      {r.cambiosPosteriores && <p role="note" className="mx-4 mb-3 rounded-xl border border-gm-atencion/30 bg-gm-atencion/[0.06] px-3 py-2 text-xs leading-relaxed text-gm-texto-2">
+        <span className="font-semibold text-gm-atencion">Cambió después del cierre:</span>{' '}
+        {[r.cambiosPosteriores.efectivo !== 0 && `efectivo ${r.cambiosPosteriores.efectivo > 0 ? '+' : '−'}${money(Math.abs(r.cambiosPosteriores.efectivo))}`,
+          r.cambiosPosteriores.digital !== 0 && `digital ${r.cambiosPosteriores.digital > 0 ? '+' : '−'}${money(Math.abs(r.cambiosPosteriores.digital))}`].filter(Boolean).join(' · ')}.
+        {' '}Las cifras de arriba son las del cierre; el arqueo no cambia.
+      </p>}
     </div>}
 
     <div className="divide-y divide-gm-line overflow-hidden rounded-2xl border border-gm-line">
@@ -38,7 +46,7 @@ export function TurnoResumenPanel({ turno, sinCobros = false }: { turno: Turno; 
       </div>
 
       <div className="px-4 py-3">
-        <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground"><Car className="size-3.5" aria-hidden />Vehículos · toda la playa</p>
+        <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Car className="size-3.5" aria-hidden />Vehículos · toda la playa</p>
         <dl className={cn('mt-2 grid gap-3', abierto ? 'grid-cols-2' : 'grid-cols-3')}>
           <Conteo label="Recibidos" value={vehiculos(r.vehiculosInicio)} />
           <Conteo label="Salidas" value={vehiculos(r.salidas)} />
@@ -51,7 +59,7 @@ export function TurnoResumenPanel({ turno, sinCobros = false }: { turno: Turno; 
           <span className="flex items-center gap-2 text-[13px] font-semibold"><ArrowRight className="size-4 text-gm-ok" aria-hidden />Deja al siguiente turno</span>
           <strong className="tabular-nums text-gm-ok">{money(r.efectivoParaSiguiente)}</strong>
         </div>
-        {fondoInicialCaja != null && <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">Fondo inicial de caja: {money(fondoInicialCaja)}. Lo que queda no se incluye en lo retirado.</p>}
+        {fondoInicialCaja != null && <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">Fondo inicial de caja: {money(fondoInicialCaja)}. Lo que queda no se incluye en lo retirado.</p>}
       </div>
         : !abierto && <p className="px-4 py-3 text-xs text-muted-foreground">{turno.cierreAutomatico ? (turno.cierreCaja ? 'Corte de las 00:00. La caja se cerró sin contar.' : 'Corte de las 00:00. La caja continúa abierta.') : 'La caja sigue abierta con otros operadores.'}</p>}
     </div>
@@ -59,7 +67,7 @@ export function TurnoResumenPanel({ turno, sinCobros = false }: { turno: Turno; 
     {r.correcciones && (r.correcciones.aplicadas > 0 || r.correcciones.pendientes > 0) && <Correcciones c={r.correcciones} />}
     {turno.alertaSueldo && <p role="alert" className="rounded-xl border border-gm-atencion/40 bg-gm-atencion/5 p-3 text-xs text-gm-atencion">{turno.alertaSueldo}</p>}
     {r.movimientos.length > 0 && <details className="group text-xs">
-      <summary className="cursor-pointer text-muted-foreground transition-colors hover:text-foreground">Ver movimientos de caja</summary>
+      <summary className="flex min-h-11 cursor-pointer items-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow">Ver movimientos de caja</summary>
       <ul className="mt-2 divide-y divide-gm-line rounded-xl border border-gm-line">
         {r.movimientos.map(m => <li key={m.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
           <span className="min-w-0"><span className="block font-semibold">{m.tipo === 'SUELDO' ? 'Sueldo' : m.tipo === 'APORTE' ? 'Dinero agregado' : 'Retiro'}</span><span className="mt-0.5 block text-muted-foreground">{m.operador || 'No informado'} · {m.motivo}</span></span>

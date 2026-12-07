@@ -44,7 +44,12 @@ export type Turno = {
   estado: 'ABIERTO' | 'CERRADO';
   // Solo en el historial (GET /turnos) y para turnos cerrados con detalle de cobros.
   recaudacion?: RecaudacionTurno | null;
+  // Historial: una fila por jornada. Si cruzó las 00:00, cuántos tramos suma (empieza en el primero).
+  jornada?: { tramos: number; apertura: string } | null;
 };
+
+// «Comparar con lo esperado»: la diferencia la calcula el servidor (POST /turnos/:id/comparar).
+export type ComparacionConteo = { contado: number; esperado: number; diferencia: number };
 
 // Lo recaudado según lo que contó el operador: el efectivo cobrado menos lo que faltó o más lo que
 // sobró, más lo digital tal como lo registró el sistema. Lo calcula el backend.
@@ -74,14 +79,22 @@ export type CobroEfectivo = { id: string; fecha: string; concepto: ConceptoCobro
 export type CobrosEfectivoTurno = { cobros: CobroEfectivo[]; cantidad: number; ingresos: number; egresos: number; total: number; sinDetalle: number };
 export type CobroSinVerificar = { id: string; tipo: 'TRANSFERENCIA' | 'ALIAS_ELEGIDA'; importe: number; hora: string; concepto: string; operador: string };
 export type ConciliacionCaja = { fondoInicial: number; ingresos: number; egresos: number; esperado: number; movimientos: { id: string; amount: number; concepto: string; operador: string; fecha: string }[]; conteos?: ConteoRelevoCaja[]; paraRevisar?: EstadiaParaRevisar[]; sinVerificar?: CobroSinVerificar[] };
-export type OpenTurno = Turno & { efectivoDisponible: number; fondoObjetivo?: number; sueldoSugerido?: number; efectivoOperado?: number; usuariosEnCaja?: number; requiereArqueo?: boolean; fondoCaja?: number; abrioLaCaja?: boolean };
+// `efectivoDisponible` (el esperado) y `efectivoOperado` solo llegan a administración: al operador no
+// se le manda el esperado antes de contar (arqueo ciego).
+export type OpenTurno = Turno & { efectivoDisponible?: number; fondoObjetivo?: number; sueldoSugerido?: number; efectivoOperado?: number; fondoCaja?: number; abrioLaCaja?: boolean };
 export type Caja = { id: string; nombre: string; principal: boolean; activa: boolean; fondoObjetivo?: number };
 export type CashSession = { id: string; fondoInicial: number; fondoEsperado: number; cambioAgregado: number; diferenciaApertura: number; motivoApertura: string | null; fechaApertura: string; fechaCierre: string | null; efectivoParaSiguiente: number | null; efectivoContado: number | null; efectivoTeorico: number | null; diferencia: number | null; estado: 'ABIERTO' | 'CERRADO'; conteoDesglose?: ConteoBillete[] | null; primerConteoDesglose?: ConteoBillete[] | null };
-export type CajaContext = Caja & { session: CashSession | null; pending: CashSession | null; legacyPending: Turno | null; traspaso?: { operador: string | null; fechaCierre: string | null; cierreAutomatico?: boolean; vehiculosDejados: number | null; vehiculosActivos: number }; efectivoDisponible: number; movimientos?: { id: string; amount: number; tipo: string; motivo: string; operador: string }[]; operadores: { turnoId: string; id: string; nombre: string }[] };
-export type CashContext = { active: OpenTurno | null; pending: Turno | null; efectivoDisponible: number; openTurnos: OpenTurno[]; cajas?: CajaContext[]; multipleShiftsEnabled?: boolean; legacyOpen?: boolean };
+export type CajaContext = Caja & { session: CashSession | null; pending: CashSession | null; legacyPending: Turno | null; traspaso?: { operador: string | null; fechaCierre: string | null; cierreAutomatico?: boolean; vehiculosDejados: number | null; vehiculosActivos: number }; efectivoDisponible: number | null; movimientos?: { id: string; amount: number; tipo: string; motivo: string; operador: string }[]; operadores: { turnoId: string; id: string; nombre: string }[] };
+// Una caja abierta es de quien la abrió (una persona por caja): `operadores` dice quién la tiene. Al
+// operador no le llega el saldo de una caja abierta (`efectivoDisponible` null).
+export type CashContext = { active: OpenTurno | null; pending: Turno | null; efectivoDisponible: number | null; openTurnos: OpenTurno[]; cajas?: CajaContext[]; multipleShiftsEnabled?: boolean };
 
 export type TurnoResumen = {
-  efectivoCobrado: number; efectivoNeto: number; ingresosVarios: number; gastosEfectivo: number; devolucionesEfectivo: number;
+  // Null en el turno abierto del operador: lo cobrado en efectivo deja deducir el esperado.
+  efectivoCobrado: number | null; efectivoNeto: number | null; ingresosVarios: number; gastosEfectivo: number; devolucionesEfectivo: number;
+  cobrosEnEfectivo?: number | null;
+  // Un turno cerrado muestra la foto de su cierre; si sus cobros cambiaron después, cuánto.
+  cambiosPosteriores?: { efectivo: number; digital: number } | null;
   mercadoPagoAlias: number; mercadoPagoQr: number; transferencias: number;
   sueldoRetirado: number; retirosRecaudacion: number; totalRetirado: number;
   salidas: number | null; vehiculosInicio: number | null; vehiculosFin: number | null; efectivoParaSiguiente: number | null;

@@ -86,6 +86,8 @@ export default {
           peligro:       "hsl(var(--gm-peligro) / <alpha-value>)",
           "texto-2":     "hsl(var(--gm-texto-2) / <alpha-value>)",
           hondo:         "hsl(var(--gm-hondo) / <alpha-value>)",
+          "medio-mp":       "hsl(var(--gm-medio-mp) / <alpha-value>)",
+          "medio-transfer": "hsl(var(--gm-medio-transfer) / <alpha-value>)",
         },
       },
       borderRadius: {

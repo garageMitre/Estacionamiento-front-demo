@@ -20,7 +20,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { ActionDialog, ActionDialogBody, ActionDialogContent, ActionDialogFooter, ActionDialogHeader, ActionDialogPrimaryButton } from '@/components/ui/action-dialog';
 import { TurnoCargando } from './cargando';
-import { CashContext, ConciliacionCaja, EstadiaAbiertaTurno } from '@/types/turno.type';
+import { CashContext, ComparacionConteo, ConciliacionCaja, EstadiaAbiertaTurno } from '@/types/turno.type';
+import { compararConteoAction } from '@/actions/turnos/comparar-conteo.action';
 import { getEstadiasAbiertasTurnoAction } from '@/actions/turnos/estadias-abiertas.action';
 import { getConciliacionAction } from '@/actions/turnos/conciliacion.action';
 import { paraRepasar, RepasoEstadias } from './repaso-estadias';
@@ -74,11 +75,11 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
   const [conteoVisto, setConteoVisto] = useState(false);
   const [primerConteo, setPrimerConteo] = useState<number | null>(null);
   const [conciliacion, setConciliacion] = useState<ConciliacionCaja | null | undefined>(undefined);
+  // Lo que respondió el servidor al comparar: el esperado y la diferencia de ese momento. El celular
+  // no tiene el esperado antes de contar (arqueo ciego) y no resta nada.
+  const [comparacion, setComparacion] = useState<ComparacionConteo | null>(null);
+  const [comparando, setComparando] = useState(false);
   const [recibidoVisto, setRecibidoVisto] = useState(false);
-  // Conteo de relevo en caja compartida: al sumarse o al dejarla mientras otros siguen.
-  const [relevo, setRelevo] = useState('');
-  const [relevoVisto, setRelevoVisto] = useState(false);
-  const [motivoRelevo, setMotivoRelevo] = useState('');
   const [forcedReason, setForcedReason] = useState('');
   // Si el efectivo alcanza, el sueldo se retira salvo que el operador elija dejarlo en la caja.
   const [retirarSueldo, setRetirarSueldo] = useState(true);
@@ -97,22 +98,24 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
   const nombreUsuario = [session?.user?.firstName, session?.user?.lastName].filter(Boolean).join(' ').trim() || session?.user?.username || 'Tu usuario';
   const active = turnoId ? context?.openTurnos.find(t => t.id === turnoId) : context?.active;
   const caja = context?.cajas?.find(c => c.id === (active?.cajaId ?? cajaId));
-  const expected = active?.efectivoDisponible ?? context?.efectivoDisponible ?? 0;
-  const arqueo = active?.requiereArqueo !== false;
+  // El saldo de la caja abierta solo lo recibe administración (Movimientos de efectivo).
+  const saldoAdmin = active?.efectivoDisponible ?? 0;
   const forzando = !!active && active.usuarioApertura?.id !== session?.user?.id;
   const canClose = !!active && (!forzando || esAdmin);
   const openingExpected = caja?.pending?.efectivoParaSiguiente ?? caja?.legacyPending?.efectivoParaSiguiente ?? 0;
   const handover = caja?.traspaso;
   const hasPrior = !!(caja?.pending || caja?.legacyPending);
   const openingDifference = hasPrior ? openingExpected - Number(received) : 0;
-  const closingDifference = expected - Number(counted);
-  const reserve = active?.fondoObjetivo ?? caja?.fondoObjetivo ?? 15000;
+  // La diferencia es la que devolvió el servidor al comparar (vale para el importe que se comparó).
+  const comparacionVigente = comparacion && comparacion.contado === Number(counted) ? comparacion : null;
+  const expected = comparacionVigente?.esperado ?? 0;
+  const closingDifference = comparacionVigente?.diferencia ?? 0;
+  const reserve = active?.fondoObjetivo ?? caja?.fondoObjetivo ?? 0;
   const salaryExpected = active?.sueldoPrevisto ?? 0;
-  const salaryBase = arqueo ? (amountValid(counted) ? Number(counted) : 0) : expected;
-  // Con arqueo, dejar menos que el fondo libera efectivo para el sueldo (el fondo es una referencia);
-  // dejar más no lo saca: se compara con el menor de los dos, igual que el backend. Sin elegir
-  // todavía, o sin arqueo, con el fondo de la caja.
-  const reservaSueldo = arqueo && cashForNext !== null && amountValid(cashForNext) ? Math.min(Number(cashForNext), reserve) : reserve;
+  const salaryBase = amountValid(counted) ? Number(counted) : 0;
+  // Dejar menos que el fondo libera efectivo para el sueldo (el fondo es una referencia); dejar más no
+  // lo saca: se compara con el menor de los dos, igual que el backend. Sin elegir todavía, con el fondo.
+  const reservaSueldo = cashForNext !== null && amountValid(cashForNext) ? Math.min(Number(cashForNext), reserve) : reserve;
   const salaryAlcanza = salaryExpected > 0 && salaryBase - reservaSueldo >= salaryExpected ? salaryExpected : 0;
   // Cuánto se puede dejar como máximo para que alcance el sueldo (para decírselo al operador).
   const dejarParaSueldo = salaryBase - salaryExpected;
@@ -124,27 +127,24 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
   const sinElegirDeja = cashForNext === null || cashForNext === '';
   const handoverValid = amountValid(counted) && amountValid(forNext) && Number(forNext) <= afterSalary;
   const withdrawn = handoverValid ? afterSalary - Number(forNext) : null;
-  // Relevo: al sumarse se compara con lo que tiene la caja abierta; al irse, con el esperado del turno.
-  const sumandose = !active && !!caja?.session;
-  const dejandoCaja = !!active && !arqueo && !forzando;
-  const esperadoRelevo = sumandose ? caja?.efectivoDisponible ?? 0 : expected;
-  const diferenciaRelevo = esperadoRelevo - Number(relevo);
-  const relevoValido = amountValid(relevo) && relevoVisto && (diferenciaRelevo === 0 || !!motivoRelevo.trim());
-  const datosRelevo = () => ({ conteoRelevo: Number(relevo), motivoConteoRelevo: diferenciaRelevo !== 0 ? motivoRelevo.trim() : undefined });
-  const compararRelevo = () => { if (amountValid(relevo)) setRelevoVisto(true); };
   // «Comparar» y «Confirmar cierre» ocupan el mismo lugar del pie: el segundo clic de un doble clic
   // (o un toque doble) caía en «Confirmar» y cerraba la caja sin ver cuánto se deja ni el sueldo.
   const resultadoRef = useRef<HTMLDivElement>(null);
   const comparadoEn = useRef(0);
-  const compararConteo = () => {
-    if (!amountValid(counted) || !active) return;
+  const compararConteo = async () => {
+    if (!amountValid(counted) || !active || comparando) return;
+    setComparando(true);
+    const r = await compararConteoAction(active.id, modoConteo === 'billetes' ? { desglose } : { efectivoContado: Number(counted) });
+    setComparando(false);
+    if ('error' in r) { toast.error(r.error.message); return; }
     comparadoEn.current = Date.now();
+    setComparacion(r);
     setConteoVisto(true);
     // El primer conteo comparado queda (con sus billetes, si se contó así): si después se corrige,
     // se ve qué cambió.
-    if (primerConteo === null) { setPrimerConteo(Number(counted)); setPrimerDesglose(modoConteo === 'billetes' ? desglose : null); }
+    if (primerConteo === null) { setPrimerConteo(r.contado); setPrimerDesglose(modoConteo === 'billetes' ? desglose : null); }
     // El detalle se pide recién ahora: no viaja con el contexto, que llega antes de contar.
-    void getConciliacionAction(active.id).then(r => setConciliacion(r ?? null), () => setConciliacion(null));
+    void getConciliacionAction(active.id).then(c => setConciliacion(c ?? null), () => setConciliacion(null));
   };
   const compararRecibido = () => { if (amountValid(received)) setRecibidoVisto(true); };
 
@@ -163,7 +163,7 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
     const next = result.context;
     if (turnoId && !next.openTurnos.some(t => t.id === turnoId)) { setContext(null); setError('Este turno ya no está abierto. Actualizá la lista de turnos.'); return; }
     setContext(next); setError('');
-    const selected = next.cajas?.find(c => c.id === cajaId) ?? next.cajas?.[0];
+    const selected = next.cajas?.find(c => c.id === cajaId) ?? next.cajas?.find(c => !c.session) ?? next.cajas?.[0];
     if (selected) { setCajaId(selected.id); if (resetOpening) { setReceived(''); setAdded('0'); setOpeningReason(''); } }
   };
   useEffect(() => {
@@ -184,47 +184,42 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
     setAutosListos(false);
     // Quien cuenta la caja al final repasa todas las de la playa, no solo las suyas: autos que
     // registró otro turno y se fueron sin registrar la salida no le aparecían a nadie.
-    void getEstadiasAbiertasTurnoAction(activeId, arqueo).then(lista => { if (vigente) setEstadias(lista ?? []); });
+    void getEstadiasAbiertasTurnoAction(activeId, true).then(lista => { if (vigente) setEstadias(lista ?? []); });
     return () => { vigente = false; };
-  }, [open, closing, activeId, arqueo]);
+  }, [open, closing, activeId]);
   const cobrarEstadia = onCobrarEstadia && ((id: string) => { setOpen(false); setClosing(false); onCobrarEstadia(id); });
   const updated = () => { onUpdated?.(); window.dispatchEvent(new Event('parking-shift-changed')); };
   const submitOpen = () => {
     // Enter en el importe compara primero: nunca se abre sin haber visto la diferencia.
-    if (caja?.session && amountValid(relevo) && !relevoVisto) { compararRelevo(); return; }
     if (caja && !caja.session && hasPrior && amountValid(received) && !recibidoVisto) { compararRecibido(); return; }
-    if (!caja || pending || !openingValid) return;
+    if (!caja || caja.session || pending || !openingValid) return;
     startTransition(async () => {
-    const result = await openTurnoAction({ cajaId: caja.id, fondoInicial: caja.session ? 0 : Number(received) + Number(added),
-      sesionActivaId: caja.session?.id, sesionAnteriorId: caja.pending?.id, turnoAnteriorId: caja.legacyPending?.id,
-      cambioAgregado: caja.session ? 0 : Number(added), motivoApertura: openingDifference ? openingReason : undefined,
-      ...(caja.session ? datosRelevo() : {}) });
+    const result = await openTurnoAction({ cajaId: caja.id, fondoInicial: Number(received) + Number(added),
+      sesionAnteriorId: caja.pending?.id, turnoAnteriorId: caja.legacyPending?.id,
+      cambioAgregado: Number(added), motivoApertura: openingDifference ? openingReason : undefined });
     if (result.error) { toast.error(typeof result.error === 'string' ? result.error : result.error.message); await refresh(); return; }
-    toast.success(caja.session ? 'Te uniste a la caja. Tu turno está abierto.' : 'Caja y turno abiertos.'); setOpen(false); updated(); await refresh();
+    toast.success('Caja y turno abiertos.'); setOpen(false); updated(); await refresh();
     });
   };
   const submitClose = () => {
-    if (arqueo && amountValid(counted) && !conteoVisto) { compararConteo(); return; }
-    if (dejandoCaja && amountValid(relevo) && !relevoVisto) { compararRelevo(); return; }
-    if (!active || pending || !closingValid) return;
+    if (amountValid(counted) && !conteoVisto) { void compararConteo(); return; }
+    if (!active || pending || !closingValid || !comparacionVigente) return;
     startTransition(async () => {
-      const result = await closeTurnoAction(active.id, { cerrarCaja: arqueo, sueldoEsperado: salary, sinSueldo: salaryAlcanza > 0 && !retirarSueldo, efectivoEsperado: expected,
-        ...(arqueo ? { efectivoContado: Number(counted), efectivoEsperado: expected, efectivoParaSiguiente: Number(forNext), primerConteo: primerConteo ?? Number(counted),
-          // Los billetes viajan solo si se contó así; el primer conteo, si también fue por billetes.
-          ...(modoConteo === 'billetes' ? { desglose, ...(primerDesglose ? { primerConteoDesglose: primerDesglose } : {}) } : {}) } : {}),
-        ...(dejandoCaja ? datosRelevo() : {}),
+      const result = await closeTurnoAction(active.id, { cerrarCaja: true, sueldoEsperado: salary, sinSueldo: salaryAlcanza > 0 && !retirarSueldo,
+        efectivoContado: Number(counted), efectivoEsperado: comparacionVigente.esperado, efectivoParaSiguiente: Number(forNext), primerConteo: primerConteo ?? Number(counted),
+        // Los billetes viajan solo si se contó así; el primer conteo, si también fue por billetes.
+        ...(modoConteo === 'billetes' ? { desglose, ...(primerDesglose ? { primerConteoDesglose: primerDesglose } : {}) } : {}),
         observaciones: notes, motivoCierreForzado: forzando ? forcedReason : undefined });
-      if (result.error) { toast.error(typeof result.error === 'string' ? result.error : result.error.message); await refresh(); return; }
-      // Con arqueo el cierre termina en un resumen que queda en pantalla: antes era un aviso de 4
-      // segundos, el mismo de «Descuento aplicado», para el momento de más responsabilidad del turno.
-      if (arqueo) {
-        setCierreListo({ contado: Number(counted), esperado: expected, diferencia: closingDifference, sueldo: salary, retiro: withdrawn ?? 0, deja: Number(forNext), alerta: result.turno?.alertaSueldo ?? null });
-        setClosing(false); updated(); await refresh();
-        return;
+      if (result.error) {
+        const error = typeof result.error === 'string' ? { code: '', message: result.error } : result.error;
+        // Entró un cobro mientras contaba: se vuelve a comparar (la diferencia que vio ya no vale).
+        if (error.code === 'ESPERADO_CAMBIO') { setConteoVisto(false); setComparacion(null); toast.error('Entró un movimiento mientras contabas. Volvé a tocar «Comparar con lo esperado».'); return; }
+        toast.error(error.message); await refresh(); return;
       }
-      if (result.turno?.alertaSueldo) toast.error(result.turno.alertaSueldo);
-      toast.success('Turno cerrado. La caja sigue abierta para los demás operadores.');
-      setOpen(false); setClosing(false); updated(); await refresh();
+      // El cierre termina en un resumen que queda en pantalla: antes era un aviso de 4 segundos, el
+      // mismo de «Descuento aplicado», para el momento de más responsabilidad del turno.
+      setCierreListo({ contado: Number(counted), esperado: expected, diferencia: closingDifference, sueldo: salary, retiro: withdrawn ?? 0, deja: Number(forNext), alerta: result.turno?.alertaSueldo ?? null });
+      setClosing(false); updated(); await refresh();
     });
   };
   // Solo se preguntan los de más de 4 horas; el turno se cierra cuando están todos revisados. Los que
@@ -236,30 +231,28 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
     setEstadiasConfirmadas(actuales => sigue ? [...new Set([...actuales, ...ids])] : actuales.filter(id => !ids.includes(id)));
     confirmarEnDispositivo(ids, sigue);
   };
-  const conDiferencia = arqueo && conteoVisto && amountValid(counted) && closingDifference !== 0;
+  const conDiferencia = conteoVisto && amountValid(counted) && closingDifference !== 0;
   // El paso 2 (cuánto deja), el sueldo y cómo queda la caja aparecen recién con el conteo comparado
   // y, si no coincide, con el motivo: antes se veían al escribir el importe y se seguía sin comparar.
-  const paso1Listo = arqueo && conteoVisto && amountValid(counted) && (closingDifference === 0 || !!notes.trim());
-  const closingValid = canClose && estadias !== null && largas.every(e => confirmadas.includes(e.id)) &&(!forzando || forcedReason.trim()) && (!arqueo ||(conteoVisto && handoverValid && (closingDifference === 0 || notes.trim()))) && (!dejandoCaja || relevoValido);
+  const paso1Listo = conteoVisto && amountValid(counted) && (closingDifference === 0 || !!notes.trim());
+  const closingValid = canClose && estadias !== null && largas.every(e => confirmadas.includes(e.id)) && (!forzando || !!forcedReason.trim())
+    && conteoVisto && !!comparacionVigente && handoverValid && (closingDifference === 0 || !!notes.trim());
   // Lo primero que falta, en el orden del diálogo: el botón lo dice en vez de quedar gris sin más.
   const faltaParaCerrar = closingValid ? undefined
     : estadias === null ? 'Revisando los vehículos…'
     : !largas.every(e => confirmadas.includes(e.id)) ? 'Confirmá los vehículos de más de 4 h'
-    : arqueo && !amountValid(counted) ? (modoConteo === 'total' ? 'Escribí el total que contaste' : 'Contá los billetes')
-    : arqueo && !conteoVisto ? 'Tocá «Comparar con lo esperado»'
+    : !amountValid(counted) ? (modoConteo === 'total' ? 'Escribí el total que contaste' : 'Contá los billetes')
+    : !conteoVisto || !comparacionVigente ? 'Tocá «Comparar con lo esperado»'
     : conDiferencia && !notes.trim() ? 'Falta el motivo de la diferencia'
-    : dejandoCaja && !amountValid(relevo) ? 'Contá el efectivo de la caja'
-    : dejandoCaja && !relevoVisto ? 'Tocá «Comparar con lo esperado»'
-    : dejandoCaja && diferenciaRelevo !== 0 && !motivoRelevo.trim() ? 'Falta el motivo de la diferencia'
-    : arqueo && sinElegirDeja ? 'Elegí cuánto dejás en caja'
-    : arqueo && !handoverValid ? 'Revisá cuánto dejás en caja'
+    : sinElegirDeja ? 'Elegí cuánto dejás en caja'
+    : !handoverValid ? 'Revisá cuánto dejás en caja'
     : forzando && !forcedReason.trim() ? 'Escribí por qué cerrás este turno'
     : undefined;
-  // Pasos del cierre, una cosa por pantalla. Los autos de más de 4 h van primero (si hay); con
-  // arqueo se cuenta y recién después de comparar se ve el resultado, lo que se deja y el sueldo.
+  // Pasos del cierre, una cosa por pantalla. Los autos de más de 4 h van primero (si hay); después se
+  // cuenta y recién después de comparar se ve el resultado, lo que se deja y el sueldo.
   const pendientesAutos = largas.filter(e => !confirmadas.includes(e.id)).length;
-  const etapa = estadias === null ? 'cargando' : largas.length > 0 && !autosListos ? 'autos' : !arqueo ? 'turno' : conteoVisto && amountValid(counted) ? 'resultado' : 'contar';
-  const etapas = [...(largas.length ? ['autos'] : []), ...(arqueo ? ['contar', 'resultado'] : ['turno'])];
+  const etapa = estadias === null ? 'cargando' : largas.length > 0 && !autosListos ? 'autos' : conteoVisto && comparacionVigente ? 'resultado' : 'contar';
+  const etapas = [...(largas.length ? ['autos'] : []), 'contar', 'resultado'];
   const numeroEtapa = etapas.indexOf(etapa) + 1;
   const volverDelCierre = etapa === 'resultado' ? () => setConteoVisto(false) : etapa !== 'autos' && largas.length ? () => setAutosListos(false) : () => setClosing(false);
   const etiquetaVolver = etapa === 'resultado' ? 'Volver al conteo' : etapa !== 'autos' && largas.length ? 'Volver a los autos' : 'Volver al turno';
@@ -278,36 +271,35 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
       <span className="shrink-0 text-[15px] font-semibold tabular-nums text-muted-foreground">{money(salaryAlcanza)}</span>
       <span aria-hidden className={cn('flex h-[26px] w-11 shrink-0 items-center rounded-full p-[3px] transition-colors', retirarSueldo ? 'justify-end bg-gm-ok' : 'justify-start bg-gm-line-strong')}><span className="size-5 rounded-full bg-foreground" /></span>
     </button>
-    : <p role="alert" className="rounded-2xl border border-gm-atencion/30 bg-gm-atencion/[0.06] p-3.5 text-sm leading-relaxed text-gm-atencion">Sueldo de {money(salaryExpected)}: {arqueo
-      ? dejarParaSueldo >= 0
-        ? `con lo que dejás en la caja no alcanza. Para retirarlo, dejá ${money(dejarParaSueldo)} o menos; si no, no se descontará el sueldo y quedará una alerta en el historial.`
-        : 'el efectivo contado no alcanza. No se descontará el sueldo y quedará una alerta en el historial.'
-      : 'el efectivo no alcanza para preservar el fondo. No se descontará el sueldo y quedará una alerta en el historial.'}</p>);
+    : <p role="alert" className="rounded-2xl border border-gm-atencion/30 bg-gm-atencion/[0.06] p-3.5 text-sm leading-relaxed text-gm-atencion">Sueldo de {money(salaryExpected)}: {dejarParaSueldo >= 0
+      ? `con lo que dejás en la caja no alcanza. Para retirarlo, dejá ${money(dejarParaSueldo)} o menos; si no, no se descontará el sueldo y quedará una alerta en el historial.`
+      : 'el efectivo contado no alcanza. No se descontará el sueldo y quedará una alerta en el historial.'}</p>);
   // La nota y el resumen del turno quedan plegados: casi nunca hacen falta para cerrar.
   const detalleExtra = <div className="space-y-2">
     {!conDiferencia && <details className="group rounded-2xl border border-gm-line text-sm">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-2xl px-4 font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow [&::-webkit-details-marker]:hidden"><span className="inline-flex items-center gap-2"><Plus className="size-4 transition-transform group-open:rotate-45" aria-hidden />Agregar una nota</span></summary>
-      <div className="space-y-1.5 border-t border-gm-line p-3"><Label htmlFor="cash-notes">Nota del turno (opcional)</Label><Textarea id="cash-notes" value={notes} onChange={e => setNotes(e.target.value)} disabled={pending} placeholder="Algo que deba saber el próximo turno" className="min-h-20" /><p className="text-[11px] text-muted-foreground">Se publica automáticamente en Avisos.</p></div>
+      <div className="space-y-1.5 border-t border-gm-line p-3"><Label htmlFor="cash-notes">Nota del turno (opcional)</Label><Textarea id="cash-notes" value={notes} onChange={e => setNotes(e.target.value)} disabled={pending} placeholder="Algo que deba saber el próximo turno" className="min-h-20" /><p className="text-xs text-muted-foreground">Se publica automáticamente en Avisos.</p></div>
     </details>}
     {active && <details className="group rounded-2xl border border-gm-line text-xs">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-2xl px-4 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow [&::-webkit-details-marker]:hidden">Ver resumen del turno<ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden /></summary>
       <div className="border-t border-gm-line p-3"><TurnoResumenPanel turno={active} sinCobros /></div>
     </details>}
   </div>;
-  const openingValid = !!caja && !esSuperAdmin && !context?.legacyOpen && (caja.session
-    ? context?.multipleShiftsEnabled && relevoValido
-    : amountValid(received) && amountValid(added) && (!hasPrior || recibidoVisto) && (openingDifference === 0 || openingReason.trim()));
+  // Una caja abierta es de quien la abrió: no se puede abrir otro turno en ella.
+  const cajaEnUso = !!caja?.session;
+  const quienLaUsa = caja?.operadores?.map(o => o.nombre).join(', ') || 'otro operador';
+  const openingValid = !!caja && !esSuperAdmin && !cajaEnUso
+    && amountValid(received) && amountValid(added) && (!hasPrior || recibidoVisto) && (openingDifference === 0 || !!openingReason.trim());
   const faltaParaAbrir = openingValid || !caja ? undefined
-    : caja.session ? (!amountValid(relevo) ? 'Contá el efectivo de la caja' : !relevoVisto ? 'Tocá «Comparar con lo esperado»' : diferenciaRelevo !== 0 && !motivoRelevo.trim() ? 'Falta el motivo de la diferencia' : undefined)
+    : cajaEnUso ? 'Elegí una caja libre'
     : !amountValid(received) ? 'Primero confirmá cuánto efectivo recibiste'
     : hasPrior && !recibidoVisto ? 'Tocá «Comparar con lo que dejó»'
     // Con diferencia al recibir, el motivo es obligatorio: antes el botón quedaba gris sin decirlo.
     : openingDifference !== 0 && !openingReason.trim() ? 'Falta el motivo de la diferencia'
     : !amountValid(added) ? 'Revisá el cambio que agregás'
     : undefined;
-  const reiniciarConteos = () => { setRecibidoVisto(false); setRelevo(''); setRelevoVisto(false); setMotivoRelevo(''); };
   const abrir = () => { setCierreListo(null); setClosing(!!turnoId); setAutosListos(false); setReceived(''); setAdded('0'); setOpeningReason(''); setModoConteo('total'); setTotalEscrito(''); setCantidades({}); setSinEfectivo(false); setPrimerDesglose(null); setCashForNext(null); setNotes(''); setForcedReason(''); setRetirarSueldo(true);
-    setConteoVisto(false); setPrimerConteo(null); setConciliacion(undefined); reiniciarConteos(); setOpen(true); startTransition(() => refresh(true)); };
+    setConteoVisto(false); setComparacion(null); setPrimerConteo(null); setConciliacion(undefined); setRecibidoVisto(false); setOpen(true); startTransition(() => refresh(true)); };
   const enlaceHistorial = esAdmin && <Link href="/admin/caja/turnos" onClick={e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); setOpen(false); setTimeout(() => router.push('/admin/caja/turnos'), 200); }} className="mx-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-gm-yellow/10 hover:text-gm-yellow"><History className="size-3.5" aria-hidden />Ver turnos e historial</Link>;
   return <>
     {variant === 'pill' ? (
@@ -325,8 +317,8 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
     <ActionDialog open={open} onOpenChange={value => { if (!pending) { setOpen(value); if (!value) { setClosing(false); setCierreListo(null); } } }}>
       <ActionDialogContent>
         <ActionDialogHeader
-          title={cierreListo ? 'Turno y caja cerrados' : active ? closing ? arqueo ? 'Cerrar turno y caja' : 'Cerrar sólo el turno' : 'Mi turno' : 'Abrir mi turno'}
-          description={cierreListo ? 'Quedó en el historial de turnos' : active ? closing ? forzando ? `Turno de ${active.nombre}` : numeroEtapa > 0 ? `Paso ${numeroEtapa} de ${etapas.length}` : 'Revisando los vehículos…' : arqueo ? 'Sos el último operador de esta caja' : 'Compartís esta caja con otros operadores' : 'Confirmá lo que recibís antes de empezar'}
+          title={cierreListo ? 'Turno y caja cerrados' : active ? closing ? 'Cerrar turno y caja' : 'Mi turno' : 'Abrir mi turno'}
+          description={cierreListo ? 'Quedó en el historial de turnos' : active ? closing ? forzando ? `Turno de ${active.nombre}` : numeroEtapa > 0 ? `Paso ${numeroEtapa} de ${etapas.length}` : 'Revisando los vehículos…' : active.caja?.nombre ?? 'Tu caja' : 'Confirmá lo que recibís antes de empezar'}
           onBack={!cierreListo && active && closing ? volverDelCierre : undefined}
           backLabel={etiquetaVolver}
           backDisabled={pending}
@@ -363,7 +355,7 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
           </div>}
           {etapa === 'cargando' && <TurnoCargando />}
 
-          {etapa === 'autos' && <RepasoEstadias estadias={largas} todas={arqueo} confirmadas={confirmadas} onConfirmar={confirmar} onCobrar={cobrarEstadia} disabled={pending} />}
+          {etapa === 'autos' && <RepasoEstadias estadias={largas} todas confirmadas={confirmadas} onConfirmar={confirmar} onCobrar={cobrarEstadia} disabled={pending} />}
 
           {/* Contar: la pregunta, lo que recibió al empezar (para que lo cuente) y los billetes. Nada
               más: el esperado aparece recién al comparar (conteo ciego). */}
@@ -444,26 +436,15 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
             </>}
           </>}
 
-          {/* Caja compartida: cierra solo su turno; si otros siguen, cuenta el cajón al irse. */}
-          {etapa === 'turno' && <>
-            <div>
-              <h3 className="font-display text-[26px] font-bold leading-tight">Cerrás solo tu turno</h3>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">La caja sigue abierta para los demás. Tus cobros quedan a tu nombre.</p>
-            </div>
-            {dejandoCaja && <ConteoRelevo id="relevo-salida" titulo="¿Cuánto hay en la caja?" ayuda="Contá todo el cajón antes de irte. No se retira nada: queda anotado cuánto había." esperado={esperadoRelevo} value={relevo} onChange={setRelevo} visto={relevoVisto} onComparar={compararRelevo} motivo={motivoRelevo} onMotivo={setMotivoRelevo} disabled={pending} />}
-            {bloqueSueldo}
-            {detalleExtra}
-          </>}
-
-          {forzando && (etapa === 'turno' || (etapa === 'resultado' && paso1Listo)) && <div className="space-y-1.5 rounded-2xl border border-gm-atencion/30 bg-gm-atencion/[0.05] p-4"><Label htmlFor="forced-reason">¿Por qué cerrás el turno de otra persona?</Label><Input id="forced-reason" maxLength={255} value={forcedReason} onChange={e => setForcedReason(e.target.value)} disabled={pending} required placeholder="Ej.: se retiró sin cerrar su turno" /><p className="text-[11px] text-muted-foreground">Queda en el historial junto a tu nombre.</p></div>}
+          {forzando && etapa === 'resultado' && paso1Listo && <div className="space-y-1.5 rounded-2xl border border-gm-atencion/30 bg-gm-atencion/[0.05] p-4"><Label htmlFor="forced-reason">¿Por qué cerrás el turno de otra persona?</Label><Input id="forced-reason" maxLength={255} value={forcedReason} onChange={e => setForcedReason(e.target.value)} disabled={pending} required placeholder="Ej.: se retiró sin cerrar su turno" /><p className="text-xs text-muted-foreground">Queda en el historial junto a tu nombre.</p></div>}
         </ActionDialogBody>
           {/* Mientras se escribe el importe el pie sigue visible: «Comparar» queda justo arriba del teclado. */}
           <ActionDialogFooter ocultarConTeclado={etapa !== 'contar'}>
             {etapa === 'autos'
               ? <ActionDialogPrimaryButton key="autos" disabled={pending || pendientesAutos > 0} falta={pendientesAutos ? (pendientesAutos === 1 ? 'Falta 1 auto' : `Faltan ${pendientesAutos} autos`) : undefined} onClick={() => setAutosListos(true)}>Seguir</ActionDialogPrimaryButton>
               : etapa === 'contar'
-                ? <ActionDialogPrimaryButton key="contar" disabled={pending || !amountValid(counted)} falta={amountValid(counted) || pending ? undefined : modoConteo === 'total' ? 'Escribí el total que contaste' : errorEnBilletes ? 'Revisá las cantidades' : 'Contá los billetes'} onClick={compararConteo}>Comparar con lo esperado</ActionDialogPrimaryButton>
-                : <ActionDialogPrimaryButton key="cerrar" type="submit" onClick={e => { if (e.detail > 0 && Date.now() - comparadoEn.current < 700) e.preventDefault(); }} disabled={pending || !closingValid} falta={pending ? undefined : faltaParaCerrar}>{pending ? 'Cerrando…' : arqueo ? 'Confirmar cierre de turno y caja' : 'Confirmar cierre de turno'}</ActionDialogPrimaryButton>}
+                ? <ActionDialogPrimaryButton key="contar" disabled={pending || comparando || !amountValid(counted)} falta={amountValid(counted) || pending ? undefined : modoConteo === 'total' ? 'Escribí el total que contaste' : errorEnBilletes ? 'Revisá las cantidades' : 'Contá los billetes'} onClick={() => void compararConteo()}>{comparando ? 'Comparando…' : 'Comparar con lo esperado'}</ActionDialogPrimaryButton>
+                : <ActionDialogPrimaryButton key="cerrar" type="submit" onClick={e => { if (e.detail > 0 && Date.now() - comparadoEn.current < 700) e.preventDefault(); }} disabled={pending || !closingValid} falta={pending ? undefined : faltaParaCerrar}>{pending ? 'Cerrando…' : 'Confirmar cierre de turno y caja'}</ActionDialogPrimaryButton>}
           </ActionDialogFooter>
         </form> : <><ActionDialogBody className="[&>*]:shrink-0">
           <section aria-label="Tu turno en curso" className="relative overflow-hidden rounded-[22px] bg-gm-yellow text-gm-ink shadow-[0_18px_40px_-16px_rgba(0,0,0,0.7)]">
@@ -478,36 +459,33 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
               {/* Nadie ve el esperado antes de contar (arqueo ciego), tampoco el administrador cuando
                   cierra su propio turno: el saldo de la caja lo sigue viendo en Caja. */}
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-gm-ink/70">Efectivo de la caja</p>
-                <p className="mt-1 text-2xl font-bold leading-tight">{arqueo ? 'Lo contás al cerrar' : 'Lo cuenta el último en cerrar'}</p>
-                <p className="mt-2 pr-16 text-xs font-medium text-gm-ink/70">{arqueo ? 'Después de cargar lo que contaste te mostramos si coincide.' : 'Tus cobros quedan registrados a tu nombre.'}</p>
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-gm-ink/70">Efectivo de la caja</p>
+                <p className="mt-1 text-2xl font-bold leading-tight">Lo contás al cerrar</p>
+                <p className="mt-2 pr-16 text-xs font-medium text-gm-ink/70">Después de cargar lo que contaste te mostramos si coincide.</p>
               </div>
             </div>
           </section>
           <TurnoResumenPanel turno={active} sinCobros />
-          {esAdmin && active.cashSessionId && <CashMovementForm sesionId={active.cashSessionId} expected={expected} onUpdated={() => { updated(); startTransition(() => refresh()); }} />}
-          <p className="text-center text-xs text-muted-foreground">{arqueo ? 'Al terminar, vas a contar y cerrar esta caja.' : 'Compartís esta caja con otros operadores. Podés cerrar sólo tu turno; el último cuenta el efectivo.'}</p>
+          {esAdmin && active.cashSessionId && <CashMovementForm sesionId={active.cashSessionId} expected={saldoAdmin} onUpdated={() => { updated(); startTransition(() => refresh()); }} />}
+          <p className="text-center text-xs text-muted-foreground">Al terminar, vas a contar y cerrar esta caja.</p>
           {enlaceHistorial}
         </ActionDialogBody>
           <ActionDialogFooter ocultarConTeclado>
-            <ActionDialogPrimaryButton disabled={pending || !canClose} onClick={() => setClosing(true)}>{arqueo ? 'Cerrar mi turno y contar la caja' : 'Cerrar sólo mi turno'}</ActionDialogPrimaryButton>
+            <ActionDialogPrimaryButton disabled={pending || !canClose} onClick={() => setClosing(true)}>Cerrar mi turno y contar la caja</ActionDialogPrimaryButton>
           </ActionDialogFooter>
         </> : <form noValidate onSubmit={e => { e.preventDefault(); submitOpen(); }} className="flex min-h-0 flex-auto flex-col"><ActionDialogBody className="gap-5 [&>*]:shrink-0">
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-gm-line bg-gm-surface-2/50 p-3">
-            <span className="flex min-w-0 items-center gap-3"><Iniciales nombre={nombreUsuario} className="size-8 text-[11px]" /><span className="min-w-0"><span className="block text-[11px] text-muted-foreground">Tu turno</span><strong className="block truncate text-sm font-semibold">{nombreUsuario}</strong></span></span>
+            <span className="flex min-w-0 items-center gap-3"><Iniciales nombre={nombreUsuario} className="size-8 text-xs" /><span className="min-w-0"><span className="block text-xs text-muted-foreground">Tu turno</span><strong className="block truncate text-sm font-semibold">{nombreUsuario}</strong></span></span>
             {(context.cajas?.length ?? 0) <= 1 && <Pill>{caja?.nombre ?? 'Caja principal'}</Pill>}
           </div>
           {esSuperAdmin && <p role="note" className="rounded-2xl border border-gm-yellow/30 bg-gm-yellow/[0.06] p-4 text-sm leading-relaxed">El super admin no abre turnos de caja: su efectivo no se mezcla con el de la playa. Podés registrar entradas y salidas sin turno; para trabajar la caja, usá una cuenta de la empresa.</p>}
-          {context.legacyOpen && <p role="alert" className="rounded-2xl border border-gm-atencion/40 bg-gm-atencion/[0.05] p-4 text-sm">Hay turnos del esquema anterior abiertos. El administrador debe cerrarlos antes de empezar a usar cajas compartidas.</p>}
-          {(context.cajas?.length ?? 0) > 1 ? <div className="space-y-1.5"><Label htmlFor="cash-register">¿En qué caja vas a trabajar?</Label><Select value={cajaId} disabled={pending} onValueChange={value => { setCajaId(value); setReceived(''); setAdded('0'); setOpeningReason(''); reiniciarConteos(); }}><SelectTrigger id="cash-register" className="h-11"><SelectValue placeholder="Elegí tu caja" /></SelectTrigger><SelectContent>{context.cajas?.map(c => <SelectItem key={c.id} value={c.id}>{c.nombre} · {c.session ? 'Abierta' : 'Disponible'}</SelectItem>)}</SelectContent></Select></div> : null}
-          {caja?.session ? <div className="space-y-3 rounded-2xl border border-gm-yellow/25 bg-gm-yellow/[0.06] p-4 text-sm">
-            <p className="font-semibold">{context.multipleShiftsEnabled ? 'Te vas a unir a una caja abierta' : 'Esta caja ya tiene un turno abierto'}</p>
-            <div className="flex items-center gap-3"><span className="flex -space-x-2">{caja.operadores.slice(0, 3).map(o => <Iniciales key={o.turnoId} nombre={o.nombre} className="size-8 border-2 border-card text-[11px]" />)}</span><p className="text-muted-foreground">{caja.operadores.map(o => o.nombre).join(', ')} {caja.operadores.length === 1 ? 'está trabajando' : 'están trabajando'} aquí.</p></div>
-            {handover && <p className="flex items-center gap-2 text-foreground"><Car className="size-4" aria-hidden />{handover.vehiculosActivos} vehículos dentro</p>}
-            <p className="text-muted-foreground">{context.multipleShiftsEnabled ? 'Compartís el efectivo de esta caja.' : 'Esperá a que cierre su turno.'}</p>
+          {(context.cajas?.length ?? 0) > 1 ? <div className="space-y-1.5"><Label htmlFor="cash-register">¿En qué caja vas a trabajar?</Label><Select value={cajaId} disabled={pending} onValueChange={value => { setCajaId(value); setReceived(''); setAdded('0'); setOpeningReason(''); setRecibidoVisto(false); }}><SelectTrigger id="cash-register" className="h-11"><SelectValue placeholder="Elegí tu caja" /></SelectTrigger><SelectContent>{context.cajas?.map(c => <SelectItem key={c.id} value={c.id} disabled={!!c.session}>{c.nombre} · {c.session ? 'En uso por ' + (c.operadores.map(o => o.nombre).join(', ') || 'otro operador') : 'Libre'}</SelectItem>)}</SelectContent></Select></div> : null}
+          {/* Una persona por caja: una caja abierta es de quien la abrió. */}
+          {cajaEnUso ? <div role="status" className="space-y-3 rounded-2xl border border-gm-yellow/25 bg-gm-yellow/[0.06] p-4 text-sm">
+            <div className="flex items-center gap-3"><span className="flex -space-x-2">{caja!.operadores.slice(0, 3).map(o => <Iniciales key={o.turnoId} nombre={o.nombre} className="size-8 border-2 border-card text-xs" />)}</span><p className="font-semibold">{caja!.nombre} la está usando {quienLaUsa}.</p></div>
+            <p className="text-muted-foreground">{(context.cajas?.filter(c => !c.session).length ?? 0) > 0 ? 'Elegí otra caja libre o esperá a que cierre su turno.' : 'Esperá a que cierre su turno: cada caja la usa una persona por vez.'}</p>
           </div> : null}
-          {caja?.session && context.multipleShiftsEnabled && !esSuperAdmin && <ConteoRelevo id="relevo-ingreso" titulo="¿Cuánto hay en la caja?" ayuda="Antes de sumarte, contá todo el cajón. No se mueve dinero: queda anotado cuánto había cuando entraste." esperado={esperadoRelevo} value={relevo} onChange={setRelevo} visto={relevoVisto} onComparar={compararRelevo} motivo={motivoRelevo} onMotivo={setMotivoRelevo} disabled={pending} />}
-          {caja?.session ? null : <>
+          {cajaEnUso ? null : <>
             <section aria-label="Lo que recibís del turno anterior" className="overflow-hidden rounded-2xl border border-gm-line bg-gm-surface-2/50">
               <div className="flex items-start justify-between gap-3 border-b border-gm-line px-4 py-3">
                 <div className="min-w-0">
@@ -515,7 +493,7 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
                   <Etiqueta>{!hasPrior ? 'Primera apertura de esta caja' : handover?.cierreAutomatico ? 'Cerrada a las 00:00 sin contar' : 'Último turno · dejó la caja'}</Etiqueta>
                   {hasPrior && <p className="mt-1.5 text-sm font-semibold">{handover?.cierreAutomatico ? (handover.operador ? 'Turno de ' + handover.operador : 'Cierre automático') : handover?.operador ?? 'Responsable no informado'}</p>}
                 </div>
-                {hasPrior && handover?.fechaCierre && <span className="gm-mono shrink-0 pt-0.5 text-[11px] text-muted-foreground">{date(handover.fechaCierre)}</span>}
+                {hasPrior && handover?.fechaCierre && <span className="gm-mono shrink-0 pt-0.5 text-xs text-muted-foreground">{date(handover.fechaCierre)}</span>}
               </div>
               <div className="grid grid-cols-2 divide-x divide-gm-line">
                 {/* En la primera apertura no hay cierre anterior: se muestra el fondo configurado para la
@@ -524,7 +502,7 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
                   {hasPrior && !recibidoVisto ? <p className="mt-2 text-sm font-semibold text-muted-foreground">Se muestra después de contar</p> : <p className="mt-2 font-display text-[28px] font-bold leading-none tracking-tight tabular-nums">{money(hasPrior ? openingExpected : reserve)}</p>}</div>
                 <div className="p-4"><p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Car className="size-3.5 shrink-0" aria-hidden />{handover?.vehiculosDejados != null ? 'Vehículos que dejó dentro' : 'Vehículos dentro ahora'}</p>{(() => { const v = handover?.vehiculosDejados ?? handover?.vehiculosActivos; return v == null ? <p className="mt-2 text-sm font-semibold text-muted-foreground">No informado</p> : <p className="mt-2 font-display text-[28px] font-bold leading-none tabular-nums">{v}</p>; })()}</div>
               </div>
-              {handover?.vehiculosDejados != null && handover.vehiculosActivos !== handover.vehiculosDejados && <p className="border-t border-gm-line px-4 py-2 text-[11px] text-muted-foreground">Ahora hay {handover.vehiculosActivos} vehículos dentro.</p>}
+              {handover?.vehiculosDejados != null && handover.vehiculosActivos !== handover.vehiculosDejados && <p className="border-t border-gm-line px-4 py-2 text-xs text-muted-foreground">Ahora hay {handover.vehiculosActivos} vehículos dentro.</p>}
             </section>
             <section aria-labelledby="received-question" className="space-y-3 rounded-2xl border border-gm-yellow/40 bg-gm-yellow/[0.04] p-3 sm:p-4">
               <div className="space-y-1">
@@ -544,7 +522,7 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
           {enlaceHistorial}
         </ActionDialogBody>
           <ActionDialogFooter ocultarConTeclado>
-            <ActionDialogPrimaryButton type="submit" disabled={pending || !openingValid} falta={esSuperAdmin || pending ? undefined : faltaParaAbrir}>{pending ? 'Abriendo…' : caja?.session ? 'Abrir mi turno en esta caja' : 'Abrir caja y mi turno'}</ActionDialogPrimaryButton>
+            <ActionDialogPrimaryButton type="submit" disabled={pending || !openingValid} falta={esSuperAdmin || pending ? undefined : faltaParaAbrir}>{pending ? 'Abriendo…' : 'Abrir caja y mi turno'}</ActionDialogPrimaryButton>
           </ActionDialogFooter>
         </form>}
       </ActionDialogContent>
@@ -566,7 +544,7 @@ export function CashMovementForm({ sesionId, expected, onUpdated }: { sesionId: 
   const nextCash = expected + (withdrawal ? -Number(amount) : Number(amount));
   return <section aria-label="Movimientos de efectivo" className="overflow-hidden rounded-2xl border border-gm-line bg-gm-surface-2/40">
     <div className="space-y-3.5 p-4">
-      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-semibold">Movimientos de efectivo</p><p className="mt-1 text-xs leading-relaxed text-muted-foreground">Registrá el dinero que sacás o agregás al cajón durante la jornada.</p></div><span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gm-yellow/10 px-2 py-0.5 text-[11px] font-bold text-gm-yellow"><ShieldCheck className="size-3" aria-hidden />Admin</span></div>
+      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-semibold">Movimientos de efectivo</p><p className="mt-1 text-xs leading-relaxed text-muted-foreground">Registrá el dinero que sacás o agregás al cajón durante la jornada.</p></div><span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gm-yellow/10 px-2 py-0.5 text-xs font-bold text-gm-yellow"><ShieldCheck className="size-3" aria-hidden />Admin</span></div>
       <div className="grid grid-cols-2 gap-2">{(['RETIRO', 'APORTE'] as const).map(option => <Button key={option} type="button" variant="outline" disabled={pending} aria-pressed={expanded && type === option} aria-expanded={expanded && type === option} className="h-11 rounded-xl border-gm-line-strong aria-pressed:border-gm-yellow/50 aria-pressed:bg-gm-yellow/10 aria-pressed:text-gm-yellow" onClick={() => { if (type !== option) { setAmount(''); setReason(''); } setType(option); setExpanded(true); }}>{option === 'RETIRO' ? <ArrowUpRight /> : <ArrowDownLeft />}{option === 'RETIRO' ? 'Retirar efectivo' : 'Agregar efectivo'}</Button>)}</div>
     </div>
     {expanded && <form className="space-y-4 border-t border-gm-line p-4" onSubmit={e => { e.preventDefault(); if (!valid || pending) return; startTransition(async () => { const result = await addCashMovementAction(sesionId, { tipo: type, importe: Number(amount), efectivoEsperado: expected, motivo: reason }); if (result.error) { toast.error(result.error); onUpdated(); return; } toast.success(withdrawal ? 'Retiro registrado' : 'Aporte registrado'); setAmount(''); setReason(''); setExpanded(false); onUpdated(); }); }}>
@@ -625,26 +603,4 @@ function Coincide({ esperado, texto = 'Lo que contaste es igual a lo que esperab
     <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-gm-ok text-gm-ink"><Check className="size-5" strokeWidth={3} /></span>
     <div className="min-w-0"><p className="font-bold text-gm-ok">Coincide</p><p className="text-xs text-muted-foreground">{texto}: <span className="tabular-nums">{money(esperado)}</span>.</p></div>
   </div>;
-}
-
-// Conteo de relevo en una caja compartida, al sumarse o al irse. No mueve dinero: deja anotado
-// cuánto había en cada cambio de manos, así un faltante se ubica en el tramo en que apareció.
-function ConteoRelevo({ id, titulo, ayuda, esperado, value, onChange, visto, onComparar, motivo, onMotivo, disabled }: {
-  id: string; titulo: string; ayuda: string; esperado: number; value: string; onChange: (value: string) => void;
-  visto: boolean; onComparar: () => void; motivo: string; onMotivo: (value: string) => void; disabled?: boolean;
-}) {
-  const diferencia = esperado - Number(value);
-  const mostrar = visto && amountValid(value);
-  return <section aria-labelledby={id + '-titulo'} className="space-y-3 rounded-2xl border border-gm-yellow/40 bg-gm-yellow/[0.04] p-3 sm:p-4">
-    <div className="space-y-1">
-      <h3 id={id + '-titulo'} className="text-base font-bold">{titulo}</h3>
-      <p className="text-sm leading-relaxed text-muted-foreground">{ayuda}</p>
-    </div>
-    <CashAmountField id={id} label="Efectivo que contaste" value={value} onChange={onChange} disabled={disabled} placeholder="Escribí el total que contaste" editLabel="Escribir importe" shortcuts={[{ label: 'No hay efectivo', amount: 0 }]}
-      status={mostrar && <Pill tono={diferencia === 0 ? 'ok' : 'aviso'}>{diferencia === 0 ? 'Coincide' : diferencia > 0 ? 'Faltan ' + money(diferencia) : 'Sobran ' + money(-diferencia)}</Pill>} />
-    {!visto && amountValid(value) && <BotonComparar onClick={onComparar} disabled={disabled}>Comparar con lo esperado</BotonComparar>}
-    {mostrar && <p className="flex items-baseline justify-between gap-3 text-sm"><span className="text-muted-foreground">Esperado por el sistema</span><strong className="tabular-nums">{money(esperado)}</strong></p>}
-    {mostrar && diferencia === 0 && <Coincide esperado={esperado} />}
-    {mostrar && diferencia !== 0 && <MotivoDiferencia id={id + '-motivo'} diferencia={diferencia} value={motivo} onChange={onMotivo} disabled={disabled} />}
-  </section>;
 }

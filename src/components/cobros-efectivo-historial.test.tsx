@@ -75,11 +75,11 @@ test('si falla se puede reintentar; sin cobros lo dice', async () => {
   expect(getCobrosEfectivoAction).toHaveBeenCalledTimes(2);
 });
 
-test('si el total no coincide con el resumen, lo advierte con los dos importes', async () => {
+test('si el total no coincide con el resumen (entró algo después del cierre), lo dice con los dos importes', async () => {
   jest.mocked(getCobrosEfectivoAction).mockResolvedValue(detalle);
   render(<CobrosEfectivoHistorial turnoId="t1" resumen={{ ...resumen!, efectivoCobrado: 60000 }} />);
   const seccion = await abrir();
-  expect(seccion).toHaveTextContent(/El resumen del turno da .*59\.000.*este detalle .*53\.000/);
+  expect(seccion).toHaveTextContent(/El resumen muestra lo cobrado al cerrar \(.*59\.000\); este detalle incluye lo que entró después \(.*53\.000\)/);
   expect(seccion).not.toHaveTextContent('Coincide con el resumen');
 });
 

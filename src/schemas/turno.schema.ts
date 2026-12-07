@@ -3,13 +3,9 @@ export const openTurnoSchema = z.object({
   fondoInicial: z.coerce.number().int().min(0, 'Debe ser mayor o igual a 0'),
   cajaId: z.string().uuid().optional(),
   sesionAnteriorId: z.string().uuid().optional(),
-  sesionActivaId: z.string().uuid().optional(),
   cambioAgregado: z.coerce.number().int().min(0).optional(),
   motivoApertura: z.string().max(255).optional(),
   turnoAnteriorId: z.string().uuid().optional(),
-  // Se suma a una caja compartida abierta: lo que contó en el cajón.
-  conteoRelevo: z.number().int().min(0).optional(),
-  motivoConteoRelevo: z.string().max(255).optional(),
 });
 export type OpenTurnoSchemaType = z.infer<typeof openTurnoSchema>;
 const conteoBillete = z.object({ denominacion: z.number().int().positive(), cantidad: z.number().int().min(0).max(100000) });
@@ -25,9 +21,6 @@ export const closeTurnoSchema = z.object({
   motivoCierreForzado: z.string().max(255).optional(),
   // Arqueo: el primer importe comparado con lo esperado (si después se corrigió, queda anotado).
   primerConteo: z.number().int().min(0).optional(),
-  // Deja una caja compartida que sigue abierta: lo que contó en el cajón.
-  conteoRelevo: z.number().int().min(0).optional(),
-  motivoConteoRelevo: z.string().max(255).optional(),
   // Arqueo final por billetes: el conteo final y el primero comparado. El servidor recalcula los totales.
   desglose: z.array(conteoBillete).max(13).optional(),
   primerConteoDesglose: z.array(conteoBillete).max(13).optional(),

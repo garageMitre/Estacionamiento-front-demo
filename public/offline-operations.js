@@ -29,15 +29,17 @@ export function previousTariff(s, v, at) {
   const prior = price(low), amount = Math.min(current.saldo, current.price - prior.price);
   return amount > 0 ? { ...prior, amount } : null;
 }
+// Al operador el servidor no le manda el esperado de su caja (arqueo ciego): solo se ajusta el saldo
+// local que vino del servidor, en vez de dejar NaN. Administración lo sigue recibiendo y viendo.
+const sumar = (objeto, delta) => { if (objeto && typeof objeto.efectivoDisponible === 'number') objeto.efectivoDisponible += delta; };
 function cashChange(s, delta) {
   if (!delta || !s.cash) return;
   const active = s.cash.active;
   if (active) {
-    active.efectivoDisponible += delta;
-    const caja = s.cash.cajas.find(c => c.id === active.cajaId);
-    if (caja) caja.efectivoDisponible += delta;
+    sumar(active, delta);
+    sumar(s.cash.cajas.find(c => c.id === active.cajaId), delta);
   }
-  s.cash.efectivoDisponible += delta;
+  sumar(s.cash, delta);
 }
 function receipt(s, op, v, kind, price, collected, method, charged) {
   if (free(s, v) || !(s.receiptDelivery?.print || s.receiptDelivery?.qr || s.receiptDelivery?.whatsapp)) return;

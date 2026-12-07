@@ -81,7 +81,7 @@ export function ConteoBilletes({ cantidades, onCantidades, sinEfectivo, onSinEfe
 
   return (
     <section aria-label="Billetes contados" className="overflow-hidden rounded-2xl border border-gm-line">
-      <div className="flex justify-between gap-3 border-b border-gm-line bg-gm-surface-2/60 px-3.5 py-2 text-[11px] font-semibold text-muted-foreground">
+      <div className="flex justify-between gap-3 border-b border-gm-line bg-gm-surface-2/60 px-3.5 py-2 text-xs font-semibold text-muted-foreground">
         <span>Billete</span><span className="w-[160px] text-center">Cuántos hay</span>
       </div>
       <ul className="divide-y divide-gm-line/60 px-3.5">
@@ -116,7 +116,7 @@ export function ConteoBilletes({ cantidades, onCantidades, sinEfectivo, onSinEfe
 export function DesgloseBilletes({ titulo, desglose, className, resaltar = [] }: { titulo: string; desglose: ConteoBillete[]; className?: string; resaltar?: number[] }) {
   return (
     <div className={cn('min-w-0', className)}>
-      <p className="text-[11px] font-semibold text-muted-foreground">{titulo}</p>
+      <p className="text-xs font-semibold text-muted-foreground">{titulo}</p>
       {desglose.length === 0 ? <p className="mt-1 text-sm">No había efectivo</p> : (
         <table className="mt-1 w-full text-[13px]">
           <caption className="sr-only">{titulo}</caption>

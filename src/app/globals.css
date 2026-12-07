@@ -93,6 +93,9 @@
     --gm-falta:         5 100% 62%;
     --gm-texto-2:       38 22% 81%;
     --gm-hondo:         40 16% 4%;
+    /* Medios de pago en los resúmenes de caja (el punto junto a cada cifra): efectivo usa --gm-ok. */
+    --gm-medio-mp:       198 93% 60%;
+    --gm-medio-transfer: 255 92% 76%;
   }
 
   .dark {

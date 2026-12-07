@@ -37,7 +37,7 @@ function CorteDiario({ turno }: { turno: Turno }) {
       {r?.sinContar ? <Pill>Sin contar · cifra del sistema</Pill> : <span>{turno.cierreCaja ? 'Caja cerrada a las 00:00 sin contar' : 'Sigue en la próxima planilla'}</span>}
       <span className="ml-auto inline-flex items-center gap-2">
         {r ? <>Recaudó <span className="text-sm font-semibold tabular-nums text-foreground">{money(r.recaudado)}</span></>
-          : turno.resumen && <>Cobró <span className="font-semibold tabular-nums text-foreground">{money(turno.resumen.efectivoCobrado)}</span> en efectivo</>}
+          : turno.resumen && <>Cobró <span className="font-semibold tabular-nums text-foreground">{money(turno.resumen.efectivoCobrado ?? 0)}</span> en efectivo</>}
         <ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
       </span>
     </summary>
@@ -173,7 +173,7 @@ export function TurnosHistorialPanel({ revision = 0 }: { revision?: number } = {
                 const delDia = resumen?.porDia?.[grupo.clave];
                 return <div key={grupo.dia} className="space-y-2">
                   <div className="flex items-baseline justify-between gap-3 px-1">
-                    <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground first-letter:uppercase">{grupo.dia}</h3>
+                    <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground first-letter:uppercase">{grupo.dia}</h3>
                     {delDia && <p className="text-xs text-muted-foreground">{delDia.cierres} {delDia.cierres === 1 ? 'cierre' : 'cierres'} · <span className="font-bold tabular-nums text-foreground">{money(delDia.recaudado)}</span></p>}
                   </div>
                   <div className="space-y-2">{grupo.turnos.map(turno => <ShiftCard key={turno.id} turno={turno} />)}</div>
@@ -217,11 +217,13 @@ function ShiftCard({ turno }: { turno: Turno }) {
         <p className="mt-1 text-xs text-muted-foreground">
           {turno.caja?.nombre ?? 'Caja del esquema anterior'} · <span className="gm-mono">{rango(turno.fechaApertura, turno.fechaCierre)}</span>
         </p>
+        {/* Una jornada que cruzó las 00:00: sus tramos van sumados en esta fila, con el arqueo del último. */}
+        {turno.jornada && <p className="mt-1 text-xs text-muted-foreground">Cruzó la medianoche · {turno.jornada.tramos} tramos sumados</p>}
         {individual && <p className="mt-1 text-xs text-muted-foreground">{turno.cierreAutomatico ? 'La jornada continúa en la siguiente planilla.' : 'La caja sigue abierta con otros operadores.'}</p>}
         {!r && !individual && <p className="mt-1 text-xs text-muted-foreground">Contó <span className="font-semibold text-foreground tabular-nums">{turno.efectivoContado == null ? 'sin registro' : money(turno.efectivoContado)}</span> · Dejó <span className="font-semibold text-foreground tabular-nums">{turno.efectivoParaSiguiente == null ? 'sin registro' : money(turno.efectivoParaSiguiente)}</span></p>}
       </div>
       {r && <p className="shrink-0 text-right sm:flex sm:items-baseline sm:gap-2.5">
-        <span className="block text-[11px] text-muted-foreground sm:text-xs">Recaudó</span>
+        <span className="block text-xs text-muted-foreground">Recaudó</span>
         <span className="font-display text-[22px] font-semibold leading-none tabular-nums sm:text-[26px]">{money(r.recaudado)}</span>
       </p>}
       <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
@@ -265,8 +267,8 @@ function ResumenRecaudado({ totales: t, titulo }: { totales: TotalesRecaudacion;
   const neto = t.recaudado - t.recaudadoSistema;
   const medios = [
     { label: 'Efectivo contado', punto: 'bg-gm-ok', valor: t.efectivo, nota: t.efectivoSinContar > 0 ? `Incluye ${money(t.efectivoSinContar)} de cajas cerradas sin contar` : 'Según lo que contaron' },
-    { label: 'Mercado Pago', punto: 'bg-sky-400', valor: mercadoPago, nota: mercadoPago ? `Alias ${money(t.mercadoPagoAlias)} · QR ${money(t.mercadoPagoQr)}` : null },
-    { label: 'Transferencias', punto: 'bg-violet-400', valor: t.transferencias, nota: null },
+    { label: 'Mercado Pago', punto: 'bg-gm-medio-mp', valor: mercadoPago, nota: mercadoPago ? `Alias ${money(t.mercadoPagoAlias)} · QR ${money(t.mercadoPagoQr)}` : null },
+    { label: 'Transferencias', punto: 'bg-gm-medio-transfer', valor: t.transferencias, nota: null },
   ];
   const partes = medios.filter(m => m.valor > 0);
   return <section aria-label={titulo} className="overflow-hidden rounded-2xl border border-gm-line bg-gm-surface-2/50">
@@ -282,7 +284,7 @@ function ResumenRecaudado({ totales: t, titulo }: { totales: TotalesRecaudacion;
             <dt className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground"><span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', m.punto)} />{m.label}</dt>
             <dd className="text-right sm:text-left">
               <span className="block font-bold tabular-nums sm:mt-1.5 sm:font-display sm:text-[26px] sm:font-semibold sm:leading-tight">{money(m.valor)}</span>
-              {m.nota && <span className="mt-0.5 block text-[11px] text-muted-foreground sm:text-xs">{m.nota}</span>}
+              {m.nota && <span className="mt-0.5 block text-xs text-muted-foreground">{m.nota}</span>}
             </dd>
           </div>)}
         </dl>

@@ -108,8 +108,9 @@ export function CobrosEfectivoHistorial({ turnoId, resumen }: { turnoId: string;
   if (!detalle.cobros.length) return marco(<p className="px-3.5 py-4 text-xs text-muted-foreground">Este turno no registró cobros ni devoluciones en efectivo.</p>);
 
   // El total del detalle es lo cobrado menos lo devuelto en efectivo. El resumen del turno muestra
-  // esas dos cosas por separado y suma aparte los gastos e ingresos de Varios.
-  const delResumen = resumen ? resumen.efectivoCobrado - resumen.devolucionesEfectivo : null;
+  // esas dos cosas por separado y suma aparte los gastos e ingresos de Varios. Los dos salen del mismo
+  // libro: solo difieren si entró algo después del cierre (el resumen es la foto del cierre).
+  const delResumen = resumen && resumen.efectivoCobrado != null ? resumen.efectivoCobrado - resumen.devolucionesEfectivo : null;
   const mismoAlcance = delResumen == null || delResumen === detalle.total;
   const multiDia = new Set(detalle.cobros.map((c) => dayjs(c.fecha).tz(TZ).format('YYYY-MM-DD'))).size > 1;
   const buscado = normalizar(busqueda);
@@ -124,7 +125,7 @@ export function CobrosEfectivoHistorial({ turnoId, resumen }: { turnoId: string;
       </p>
       <ul aria-label="Por concepto" className="flex flex-wrap gap-1.5">
         {porConcepto.map((g) => (
-          <li key={g.nombre} className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px]', g.nombre === 'Sin detalle' ? 'bg-gm-atencion/10 text-gm-atencion' : 'bg-gm-surface-3 text-gm-texto-2')}>
+          <li key={g.nombre} className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs', g.nombre === 'Sin detalle' ? 'bg-gm-atencion/10 text-gm-atencion' : 'bg-gm-surface-3 text-gm-texto-2')}>
             <span className="font-semibold">{g.cantidad} {g.nombre.toLowerCase()}</span>
             <span className="tabular-nums">{conSigno(g.total)}</span>
           </li>
@@ -138,14 +139,14 @@ export function CobrosEfectivoHistorial({ turnoId, resumen }: { turnoId: string;
       <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar patente"
         className="min-w-0 flex-1 bg-transparent py-1 text-[13px] outline-none placeholder:text-muted-foreground" />
       {/* Que la lista sigue hacia abajo: se ven unos diez y el resto se desplaza. */}
-      <span className="shrink-0 text-[11px] text-muted-foreground">{buscado ? `${filas.length} de ${detalle.cantidad}` : <>{detalle.cantidad} cobros <span aria-hidden>↓</span><span className="sr-only">: desplazá la lista para ver todos</span></>}</span>
+      <span className="shrink-0 text-xs text-muted-foreground">{buscado ? `${filas.length} de ${detalle.cantidad}` : <>{detalle.cantidad} cobros <span aria-hidden>↓</span><span className="sr-only">: desplazá la lista para ver todos</span></>}</span>
     </label>}
 
     {/* Una línea por cobro; se desplaza dentro del recuadro. */}
     <div className="max-h-[340px] overflow-y-auto overscroll-contain">
       <table className="w-full text-[13px]">
         <caption className="sr-only">Cobros en efectivo, por hora</caption>
-        <thead className="sticky top-0 z-[1] bg-gm-surface-2 text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+        <thead className="sticky top-0 z-[1] bg-gm-surface-2 text-xs font-bold uppercase tracking-[0.1em] text-muted-foreground">
           <tr>
             <th scope="col" className="w-14 py-1.5 pl-3.5 text-left font-bold">Hora</th>
             <th scope="col" className="py-1.5 pl-2 text-left font-bold">Patente</th>
@@ -168,7 +169,7 @@ export function CobrosEfectivoHistorial({ turnoId, resumen }: { turnoId: string;
               <td className={cn('whitespace-nowrap py-1.5 pl-2 pr-3.5 text-right font-semibold tabular-nums', c.importe < 0 && 'text-gm-atencion')}>
                 {conSigno(c.importe)}
                 {/* Lo declarado al cobrar: con cuánto pagó y el vuelto. No suma al total. */}
-                {c.recibido != null && <span className="block text-[11px] font-normal text-muted-foreground">entregó {money(c.recibido)}{c.vuelto ? ` · vuelto ${money(c.vuelto)}` : ' · justo'}</span>}
+                {c.recibido != null && <span className="block text-xs font-normal text-muted-foreground">entregó {money(c.recibido)}{c.vuelto ? ` · vuelto ${money(c.vuelto)}` : ' · justo'}</span>}
               </td>
             </tr>
           ))}
@@ -177,13 +178,13 @@ export function CobrosEfectivoHistorial({ turnoId, resumen }: { turnoId: string;
       </table>
     </div>
 
-    <footer className="space-y-1 border-t border-gm-line bg-gm-surface-2/40 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+    <footer className="space-y-1 border-t border-gm-line bg-gm-surface-2/40 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
       <p>
         Solo lo que recibió este turno, aunque comparta la caja. No incluye transferencias, Mercado Pago, cortesías ni Varios
         {resumen && (resumen.gastosEfectivo || resumen.ingresosVarios) ? ' (el resumen los muestra aparte)' : ''}.
         {delResumen != null && mismoAlcance && ' Coincide con el resumen del turno: lo cobrado en efectivo menos lo devuelto.'}
       </p>
-      {!mismoAlcance && <p className="text-gm-atencion">El resumen del turno da {conSigno(delResumen!)} entre lo cobrado y lo devuelto en efectivo, y este detalle {conSigno(detalle.total)}. Revisá la diferencia en la planilla del día.</p>}
+      {!mismoAlcance && <p className="text-gm-atencion">El resumen muestra lo cobrado al cerrar ({conSigno(delResumen!)}); este detalle incluye lo que entró después ({conSigno(detalle.total)}). El arqueo del turno no cambió.</p>}
       {detalle.sinDetalle > 0 && <p>«Sin detalle»: entró a la caja sin que se pueda saber de qué operación (por ejemplo, un ajuste de caja); se muestra con su hora e importe.</p>}
       {detalle.cobros.some((c) => c.recibido != null) && <p>«Entregó» y «vuelto»: lo que el operador indicó al cobrar. Es lo declarado, no prueba que ese dinero se haya recibido o entregado. Los cobros anteriores a este dato no lo tienen.</p>}
     </footer>
