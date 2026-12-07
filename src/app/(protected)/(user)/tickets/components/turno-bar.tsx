@@ -79,6 +79,9 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
   // no tiene el esperado antes de contar (arqueo ciego) y no resta nada.
   const [comparacion, setComparacion] = useState<ComparacionConteo | null>(null);
   const [comparando, setComparando] = useState(false);
+  // Con diferencia, el motivo es un paso propio; «Seguir» lleva a cuánto se deja. Si coincide, no hay
+  // paso de motivo: del conteo se pasa directo a cuánto se deja (dos pasos).
+  const [motivoListo, setMotivoListo] = useState(false);
   const [recibidoVisto, setRecibidoVisto] = useState(false);
   const [forcedReason, setForcedReason] = useState('');
   // Si el efectivo alcanza, el sueldo se retira salvo que el operador elija dejarlo en la caja.
@@ -131,6 +134,8 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
   // (o un toque doble) caía en «Confirmar» y cerraba la caja sin ver cuánto se deja ni el sueldo.
   const resultadoRef = useRef<HTMLDivElement>(null);
   const comparadoEn = useRef(0);
+  // Volver a contar descarta la comparación y el paso del motivo (el importe nuevo se vuelve a comparar).
+  const volverAContar = () => { setConteoVisto(false); setMotivoListo(false); };
   const compararConteo = async () => {
     if (!amountValid(counted) || !active || comparando) return;
     setComparando(true);
@@ -213,7 +218,7 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
       if (result.error) {
         const error = typeof result.error === 'string' ? { code: '', message: result.error } : result.error;
         // Entró un cobro mientras contaba: se vuelve a comparar (la diferencia que vio ya no vale).
-        if (error.code === 'ESPERADO_CAMBIO') { setConteoVisto(false); setComparacion(null); toast.error('Entró un movimiento mientras contabas. Volvé a tocar «Comparar con lo esperado».'); return; }
+        if (error.code === 'ESPERADO_CAMBIO') { volverAContar(); setComparacion(null); toast.error('Entró un movimiento mientras contabas. Volvé a tocar «Comparar con lo esperado».'); return; }
         toast.error(error.message); await refresh(); return;
       }
       // El cierre termina en un resumen que queda en pantalla: antes era un aviso de 4 segundos, el
@@ -232,9 +237,6 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
     confirmarEnDispositivo(ids, sigue);
   };
   const conDiferencia = conteoVisto && amountValid(counted) && closingDifference !== 0;
-  // El paso 2 (cuánto deja), el sueldo y cómo queda la caja aparecen recién con el conteo comparado
-  // y, si no coincide, con el motivo: antes se veían al escribir el importe y se seguía sin comparar.
-  const paso1Listo = conteoVisto && amountValid(counted) && (closingDifference === 0 || !!notes.trim());
   const closingValid = canClose && estadias !== null && largas.every(e => confirmadas.includes(e.id)) && (!forzando || !!forcedReason.trim())
     && conteoVisto && !!comparacionVigente && handoverValid && (closingDifference === 0 || !!notes.trim());
   // Lo primero que falta, en el orden del diálogo: el botón lo dice en vez de quedar gris sin más.
@@ -251,19 +253,29 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
   // Pasos del cierre, una cosa por pantalla. Los autos de más de 4 h van primero (si hay); después se
   // cuenta y recién después de comparar se ve el resultado, lo que se deja y el sueldo.
   const pendientesAutos = largas.filter(e => !confirmadas.includes(e.id)).length;
-  const etapa = estadias === null ? 'cargando' : largas.length > 0 && !autosListos ? 'autos' : conteoVisto && comparacionVigente ? 'resultado' : 'contar';
-  const etapas = [...(largas.length ? ['autos'] : []), 'contar', 'resultado'];
+  // contar → (si no coincide) motivo de la diferencia → cuánto se deja, el sueldo y cómo queda la caja.
+  const comparado = conteoVisto && !!comparacionVigente;
+  const etapa = estadias === null ? 'cargando'
+    : largas.length > 0 && !autosListos ? 'autos'
+    : !comparado ? 'contar'
+    : closingDifference !== 0 && !motivoListo ? 'diferencia'
+    : 'dejar';
+  const etapas = [...(largas.length ? ['autos'] : []), 'contar', ...(comparado && closingDifference !== 0 ? ['diferencia'] : []), 'dejar'];
   const numeroEtapa = etapas.indexOf(etapa) + 1;
-  const volverDelCierre = etapa === 'resultado' ? () => setConteoVisto(false) : etapa !== 'autos' && largas.length ? () => setAutosListos(false) : () => setClosing(false);
-  const etiquetaVolver = etapa === 'resultado' ? 'Volver al conteo' : etapa !== 'autos' && largas.length ? 'Volver a los autos' : 'Volver al turno';
+  const volverDelCierre = etapa === 'dejar' && closingDifference !== 0 ? () => setMotivoListo(false)
+    : etapa === 'dejar' || etapa === 'diferencia' ? volverAContar
+    : etapa !== 'autos' && largas.length ? () => setAutosListos(false) : () => setClosing(false);
+  const etiquetaVolver = etapa === 'dejar' && closingDifference !== 0 ? 'Volver al motivo'
+    : etapa === 'dejar' || etapa === 'diferencia' ? 'Volver al conteo'
+    : etapa !== 'autos' && largas.length ? 'Volver a los autos' : 'Volver al turno';
   // Al contar se recuerda el fondo con que arrancó la caja, para sumarlo a lo cobrado. Es lo que se
   // confirmó al abrir, no el esperado: no rompe el conteo ciego.
   const fondoCaja = active?.fondoCaja ?? active?.fondoInicial ?? 0;
   const fondoPropio = active?.abrioLaCaja !== false && !forzando;
   // Contó de más: lo más común es un auto que pagó y se fue sin registrar la salida.
-  const sobrante = etapa === 'resultado' && closingDifference < 0 ? -closingDifference : 0;
+  const sobrante = etapa === 'diferencia' && closingDifference < 0 ? -closingDifference : 0;
   // Al comparar, el foco pasa al resultado: si quedaba en el botón del pie, Enter o espacio cerraban.
-  useEffect(() => { if (etapa === 'resultado') resultadoRef.current?.focus(); }, [etapa]);
+  useEffect(() => { if (etapa === 'diferencia' || etapa === 'dejar') resultadoRef.current?.focus(); }, [etapa]);
   const bloqueSueldo = salaryExpected > 0 && (salaryAlcanza > 0
     ? <button type="button" role="switch" aria-checked={retirarSueldo} disabled={pending} onClick={() => setRetirarSueldo(v => !v)}
       className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-gm-line bg-gm-surface-2/60 px-4 py-2 text-left transition-colors hover:bg-gm-surface-3/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow disabled:opacity-50">
@@ -299,7 +311,7 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
     : !amountValid(added) ? 'Revisá el cambio que agregás'
     : undefined;
   const abrir = () => { setCierreListo(null); setClosing(!!turnoId); setAutosListos(false); setReceived(''); setAdded('0'); setOpeningReason(''); setModoConteo('total'); setTotalEscrito(''); setCantidades({}); setSinEfectivo(false); setPrimerDesglose(null); setCashForNext(null); setNotes(''); setForcedReason(''); setRetirarSueldo(true);
-    setConteoVisto(false); setComparacion(null); setPrimerConteo(null); setConciliacion(undefined); setRecibidoVisto(false); setOpen(true); startTransition(() => refresh(true)); };
+    setConteoVisto(false); setMotivoListo(false); setComparacion(null); setPrimerConteo(null); setConciliacion(undefined); setRecibidoVisto(false); setOpen(true); startTransition(() => refresh(true)); };
   const enlaceHistorial = esAdmin && <Link href="/admin/caja/turnos" onClick={e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); setOpen(false); setTimeout(() => router.push('/admin/caja/turnos'), 200); }} className="mx-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-gm-yellow/10 hover:text-gm-yellow"><History className="size-3.5" aria-hidden />Ver turnos e historial</Link>;
   return <>
     {variant === 'pill' ? (
@@ -390,9 +402,9 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
             </div>}
           </>}
 
-          {/* Resultado: coincide o no; con diferencia, el motivo. Con eso resuelto, cuánto deja, el
-              sueldo y qué se saca de la caja. */}
-          {etapa === 'resultado' && <>
+          {/* Si no coincide, un paso solo para la diferencia: cuánto, volver a contar o revisar los
+              autos, y el motivo. Lo que se deja va en el paso siguiente. */}
+          {etapa === 'diferencia' && <>
             <div ref={resultadoRef} tabIndex={-1} role="status" className="flex items-center gap-3.5 rounded-xl outline-none">
               <span aria-hidden className={cn('grid size-12 shrink-0 place-items-center rounded-full', closingDifference === 0 ? 'bg-gm-ok/15 text-gm-ok' : 'bg-gm-atencion/15 text-gm-atencion')}>
                 {closingDifference === 0 ? <Check className="size-6" strokeWidth={3} /> : <AlertCircle className="size-6" strokeWidth={2.4} />}
@@ -404,16 +416,31 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
             </div>
             {closingDifference !== 0 && <div className="space-y-2">
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={pending} onClick={() => setConteoVisto(false)} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gm-line-strong px-4 text-sm font-semibold transition-colors hover:border-gm-yellow/50 hover:text-gm-yellow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow disabled:opacity-50"><RotateCcw className="size-4" aria-hidden />Volver a contar</button>
+                <button type="button" disabled={pending} onClick={volverAContar} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gm-line-strong px-4 text-sm font-semibold transition-colors hover:border-gm-yellow/50 hover:text-gm-yellow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow disabled:opacity-50"><RotateCcw className="size-4" aria-hidden />Volver a contar</button>
                 {sobrante > 0 && largas.length > 0 && <button type="button" disabled={pending} onClick={() => setAutosListos(false)} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gm-line-strong px-4 text-sm font-semibold transition-colors hover:border-gm-yellow/50 hover:text-gm-yellow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow disabled:opacity-50"><Car className="size-4" aria-hidden />Revisar los autos</button>}
               </div>
               {sobrante > 0 && <p className="text-sm leading-relaxed text-muted-foreground">Puede ser un auto que pagó y se fue sin registrar la salida.</p>}
             </div>}
-            {conDiferencia && <MotivoDiferencia diferencia={closingDifference} value={notes} onChange={setNotes} disabled={pending} ayuda="Queda en el historial y en Avisos." />}
+            <MotivoDiferencia diferencia={closingDifference} value={notes} onChange={setNotes} disabled={pending} ayuda="Queda en el historial y en Avisos." />
             {/* Cobros digitales sin verificar y casos para revisar, siempre a la vista; el cálculo del
                 esperado queda plegado dentro del panel. */}
             <ConciliacionCajaPanel detalle={conciliacion} />
-            {paso1Listo && <>
+          </>}
+
+          {/* Último paso: cuánto se deja, el sueldo y cómo queda la caja. Si coincidió, el resultado va
+              arriba (son dos pasos); si no, una línea con la diferencia y su motivo. */}
+          {etapa === 'dejar' && <>
+            {closingDifference === 0 ? <div ref={resultadoRef} tabIndex={-1} role="status" className="flex items-center gap-3.5 rounded-xl outline-none">
+              <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-gm-ok/15 text-gm-ok"><Check className="size-6" strokeWidth={3} /></span>
+              <div className="min-w-0">
+                <p className="font-display text-[28px] font-bold leading-none text-gm-ok">Coincide</p>
+                <p className="mt-1 text-sm tabular-nums text-muted-foreground">Total que contaste, incluido el fondo: {money(Number(counted))}</p>
+              </div>
+            </div> : <p ref={resultadoRef as unknown as React.RefObject<HTMLParagraphElement>} tabIndex={-1} role="status" className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl text-sm outline-none">
+              <span className="font-semibold tabular-nums text-gm-atencion">{closingDifference > 0 ? 'Faltan ' + money(closingDifference) : 'Sobran ' + money(-closingDifference)}</span>
+              <span className="min-w-0 text-muted-foreground">· {notes.trim()}</span>
+            </p>}
+            {closingDifference === 0 && <ConciliacionCajaPanel detalle={conciliacion} />}
               <div className="space-y-2">
                 <CashAmountField id="cash-for-next" label="Cuánto dejás para el próximo turno" labelClassName="min-w-[min(100%,14rem)] text-[15px] font-semibold normal-case tracking-normal text-foreground" value={forNext} onChange={setCashForNext} disabled={pending} max={afterSalary} editLabel="Cambiar importe"
                   shortcuts={[reserve > 0 ? { label: 'Usar sugerido · ' + money(reserve), amount: reserve, disabled: reserve > afterSalary } : { label: 'No dejo nada · ' + money(0), amount: 0 }, { label: 'Cambiar importe', edit: true }, { label: 'Dejar todo · ' + money(afterSalary), amount: afterSalary }]}
@@ -433,10 +460,9 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
                 </div>
               </section>
               {detalleExtra}
-            </>}
           </>}
 
-          {forzando && etapa === 'resultado' && paso1Listo && <div className="space-y-1.5 rounded-2xl border border-gm-atencion/30 bg-gm-atencion/[0.05] p-4"><Label htmlFor="forced-reason">¿Por qué cerrás el turno de otra persona?</Label><Input id="forced-reason" maxLength={255} value={forcedReason} onChange={e => setForcedReason(e.target.value)} disabled={pending} required placeholder="Ej.: se retiró sin cerrar su turno" /><p className="text-xs text-muted-foreground">Queda en el historial junto a tu nombre.</p></div>}
+          {forzando && etapa === 'dejar' && <div className="space-y-1.5 rounded-2xl border border-gm-atencion/30 bg-gm-atencion/[0.05] p-4"><Label htmlFor="forced-reason">¿Por qué cerrás el turno de otra persona?</Label><Input id="forced-reason" maxLength={255} value={forcedReason} onChange={e => setForcedReason(e.target.value)} disabled={pending} required placeholder="Ej.: se retiró sin cerrar su turno" /><p className="text-xs text-muted-foreground">Queda en el historial junto a tu nombre.</p></div>}
         </ActionDialogBody>
           {/* Mientras se escribe el importe el pie sigue visible: «Comparar» queda justo arriba del teclado. */}
           <ActionDialogFooter ocultarConTeclado={etapa !== 'contar'}>
@@ -444,7 +470,10 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
               ? <ActionDialogPrimaryButton key="autos" disabled={pending || pendientesAutos > 0} falta={pendientesAutos ? (pendientesAutos === 1 ? 'Falta 1 auto' : `Faltan ${pendientesAutos} autos`) : undefined} onClick={() => setAutosListos(true)}>Seguir</ActionDialogPrimaryButton>
               : etapa === 'contar'
                 ? <ActionDialogPrimaryButton key="contar" disabled={pending || comparando || !amountValid(counted)} falta={amountValid(counted) || pending ? undefined : modoConteo === 'total' ? 'Escribí el total que contaste' : errorEnBilletes ? 'Revisá las cantidades' : 'Contá los billetes'} onClick={() => void compararConteo()}>{comparando ? 'Comparando…' : 'Comparar con lo esperado'}</ActionDialogPrimaryButton>
-                : <ActionDialogPrimaryButton key="cerrar" type="submit" onClick={e => { if (e.detail > 0 && Date.now() - comparadoEn.current < 700) e.preventDefault(); }} disabled={pending || !closingValid} falta={pending ? undefined : faltaParaCerrar}>{pending ? 'Cerrando…' : 'Confirmar cierre de turno y caja'}</ActionDialogPrimaryButton>}
+                : etapa === 'diferencia'
+                  // El doble toque de «Comparar» o «Seguir» no puede caer en el paso siguiente sin verlo.
+                  ? <ActionDialogPrimaryButton key="motivo" disabled={pending || !notes.trim()} falta={notes.trim() ? undefined : 'Falta el motivo de la diferencia'} onClick={() => { comparadoEn.current = Date.now(); setMotivoListo(true); }}>Seguir</ActionDialogPrimaryButton>
+                  : <ActionDialogPrimaryButton key="cerrar" type="submit" onClick={e => { if (e.detail > 0 && Date.now() - comparadoEn.current < 700) e.preventDefault(); }} disabled={pending || !closingValid} falta={pending ? undefined : faltaParaCerrar}>{pending ? 'Cerrando…' : 'Confirmar cierre de turno y caja'}</ActionDialogPrimaryButton>}
           </ActionDialogFooter>
         </form> : <><ActionDialogBody className="[&>*]:shrink-0">
           <section aria-label="Tu turno en curso" className="relative overflow-hidden rounded-[22px] bg-gm-yellow text-gm-ink shadow-[0_18px_40px_-16px_rgba(0,0,0,0.7)]">

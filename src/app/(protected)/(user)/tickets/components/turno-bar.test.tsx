@@ -330,10 +330,16 @@ test('arqueo ciego: el esperado aparece después de cargar lo contado y la difer
   expect(resultado).toHaveTextContent(/Faltan .*100/);
   expect(resultado).toHaveTextContent(/Total que contaste, incluido el fondo: .*800 · se esperaba .*900/);
   expect(screen.getAllByText(/Faltan/)).toHaveLength(1);
-  const confirmar = screen.getByRole('button', { name: /^Confirmar cierre de turno y caja/ });
-  expect(confirmar).toBeDisabled();
+  // Con diferencia, el motivo es un paso propio: «Seguir» espera el motivo.
+  expect(screen.getByText('Paso 2 de 3')).toBeInTheDocument();
+  const seguir = screen.getByRole('button', { name: /^Seguir/ });
+  expect(seguir).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Motivo de la diferencia'), { target: { value: 'Faltante al contar' } });
-  // Con el motivo aparece cuánto se deja: sin elegirlo no se confirma.
+  fireEvent.click(seguir);
+  // Último paso: cuánto se deja, con la diferencia y su motivo arriba. Sin elegirlo no se confirma.
+  expect(await screen.findByText('Paso 3 de 3')).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent(/Faltan .*100.*Faltante al contar/);
+  const confirmar = screen.getByRole('button', { name: /^Confirmar cierre de turno y caja/ });
   expect(confirmar).toBeDisabled();
   expect(confirmar).toHaveTextContent('Elegí cuánto dejás en caja');
   dejar(0);
@@ -357,11 +363,10 @@ test('con diferencia, el motivo va debajo del resultado, el botón dice qué fal
   const close = await screen.findByRole('button', { name: 'Cerrar mi turno y contar la caja' });
   await waitFor(() => expect(close).toBeEnabled()); fireEvent.click(close);
   await contar(800);
-  const confirmar = screen.getByRole('button', { name: /^Confirmar cierre de turno y caja/ });
-  expect(confirmar).toBeDisabled();
-  expect(confirmar).toHaveTextContent('Falta el motivo de la diferencia');
-  // El motivo va enseguida del resultado; lo que se deja en caja aparece recién con el motivo, y no
-  // queda la nota opcional.
+  const seguir = screen.getByRole('button', { name: /^Seguir/ });
+  expect(seguir).toBeDisabled();
+  expect(seguir).toHaveTextContent('Falta el motivo de la diferencia');
+  // El motivo va enseguida del resultado, en su propio paso; lo que se deja en caja viene después.
   const motivo = screen.getByLabelText('Motivo de la diferencia');
   expect(screen.queryByLabelText('Cuánto dejás para el próximo turno')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Nota del turno (opcional)')).not.toBeInTheDocument();
@@ -372,15 +377,22 @@ test('con diferencia, el motivo va debajo del resultado, el botón dice qué fal
   fireEvent.click(noSe);
   expect(noSe).toHaveAttribute('aria-pressed', 'true');
   expect(motivo).toHaveValue('No sé el motivo');
-  dejar(0);
-  await waitFor(() => expect(confirmar).toBeEnabled());
-  expect(confirmar).not.toHaveTextContent('Falta el motivo');
+  expect(seguir).toBeEnabled();
   // Tocarlo de nuevo lo saca y vuelve a faltar.
   fireEvent.click(noSe);
   expect(motivo).toHaveValue('');
-  expect(confirmar).toBeDisabled();
+  expect(seguir).toBeDisabled();
   fireEvent.click(noSe);
+  fireEvent.click(seguir);
+  // Recién en el último paso: cuánto se deja (sin la nota opcional, el motivo ya la cubre).
+  expect(screen.queryByLabelText('Nota del turno (opcional)')).not.toBeInTheDocument();
+  dejar(0);
+  const confirmar = screen.getByRole('button', { name: /^Confirmar cierre de turno y caja/ });
+  await waitFor(() => expect(confirmar).toBeEnabled());
+  // Un clic posterior al de «Seguir» (no el segundo de un doble clic).
+  jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000);
   fireEvent.click(confirmar);
+  jest.mocked(Date.now).mockRestore();
   await waitFor(() => expect(closeTurnoAction).toHaveBeenCalledWith('yo-turno', expect.objectContaining({ efectivoContado: 800, observaciones: 'No sé el motivo' })));
 });
 
@@ -655,10 +667,11 @@ test('conserva lo que eligió dejar al corregir el conteo y permite volver al su
   // El total que escribió sigue ahí para corregirlo.
   expect(screen.getByLabelText('Total que contaste, incluido el fondo')).toHaveValue(105000);
   await contar(110000);
-  // Con diferencia, lo que se deja se oculta hasta poner el motivo; lo elegido se conserva.
+  // Con diferencia, lo que se deja va después del paso del motivo; lo elegido se conserva.
   expect(screen.queryByLabelText('Cuánto dejás para el próximo turno')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /^Confirmar cierre de turno y caja/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /^Seguir/ })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Motivo de la diferencia'), { target: { value: 'Sobrante al contar' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Seguir/ }));
   const deja = screen.getByLabelText('Cuánto dejás para el próximo turno');
   expect(deja).toHaveValue(20000);
   await waitFor(() => expect(screen.getByRole('button', { name: /^Confirmar cierre de turno y caja/ })).toBeEnabled());
