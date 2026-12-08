@@ -30,7 +30,7 @@ import { transferenciaManualPermitida, type CobroAlias } from '@/types/verificac
 import { formatMinutesLabel } from '@/utils/ticket-price-bracket.utils';
 import { PaymentMethodChoices, type MedioCobro } from './payment-method-choices';
 import { CobroQrMercadoPago } from './cobro-qr-mercadopago';
-import { CobroAliasPanel } from './cobro-alias';
+import { CobroAliasPanel, soltarCobroAlias } from './cobro-alias';
 
 type DurationChoice = { id: string; label: string; minutes: number };
 
@@ -186,7 +186,10 @@ export function AdvancePaymentDialog({
   const horario = preview?.ticketDayType === 'NIGHT' ? 'De noche' : preview?.ticketDayType === 'DAY' ? 'De día' : preview?.ticketDayType === 'MIXED' ? 'Día y noche' : null;
 
   return (
-    <ActionDialog open={open} onOpenChange={onOpenChange}>
+    <ActionDialog open={open} onOpenChange={(next) => {
+      if (!next) soltarCobroAlias(cobroAlias, () => onSuccess?.());
+      onOpenChange(next);
+    }}>
       <ActionDialogContent className="sm:max-w-[560px]">
         <ActionDialogHeader title="Cobrar anticipo" description={`Elegí cuánto se queda y cobralo ahora${codeBar ? ` · Ticket ${codeBar}` : ''}`} />
         <ActionDialogBody>

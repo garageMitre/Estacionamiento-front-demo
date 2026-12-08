@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ActiveDayTicketDialog } from './active-day-ticket-dialog';
+import { soltarCobroAlias } from './cobro-alias';
 import { updateTicketRegistrationForDayStatusAction as updateStatus } from '@/actions/tickets/update-ticket-registration-for-day-status.action';
 import { crearCobroMercadoPagoAction as crearQr } from '@/actions/mercadopago/mercadopago.action';
 import { cobroAliasDeEstadiaAction, disponibilidadAliasAction, iniciarCobroAliasAction } from '@/actions/mercadopago/verificacion-alias.action';
@@ -21,7 +22,7 @@ jest.mock('./cobro-qr-mercadopago', () => ({
   </>,
   PagoQrRecibido: ({ onCerrar }: { onCerrar: () => void }) => <button onClick={onCerrar}>QR recibido: listo</button>,
 }));
-jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => <p>Esperando transferencia</p>, PagoRecibido: ({ onCerrar }: { onCerrar: () => void }) => <button onClick={onCerrar}>Pago recibido: listo</button> }));
+jest.mock('./cobro-alias', () => ({ soltarCobroAlias: jest.fn(), CobroAliasPanel: () => <p>Esperando transferencia</p>, PagoRecibido: ({ onCerrar }: { onCerrar: () => void }) => <button onClick={onCerrar}>Pago recibido: listo</button> }));
 
 const registration: TicketRegistrationForDay = {
   id: 'abono', description: 'Estadía semanal', price: 18000, vehiclePlateCustomer: 'AB123CD',
@@ -102,4 +103,15 @@ test('recupera una espera existente con el tipo ABONO', async () => {
   expect(cobroAliasDeEstadiaAction).toHaveBeenCalledWith('abono', 'ABONO');
   expect(screen.queryByRole('button', { name: /Efectivo/ })).not.toBeInTheDocument();
   expect(updateStatus).not.toHaveBeenCalled();
+});
+test('cerrar con la X mientras espera la transferencia la suelta: no queda buscando', async () => {
+  const cobro = { id: 'alias', estado: 'ESPERANDO' } as CobroAlias;
+  jest.mocked(cobroAliasDeEstadiaAction).mockResolvedValue({ datos: cobro });
+  const close = jest.fn();
+  render(<ActiveDayTicketDialog registration={registration} open onOpenChange={close} />);
+  await screen.findByText('Esperando transferencia');
+  expect(soltarCobroAlias).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+  expect(soltarCobroAlias).toHaveBeenCalledWith(cobro, expect.any(Function));
+  expect(close).toHaveBeenCalledWith(false);
 });

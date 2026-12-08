@@ -31,6 +31,7 @@ import {
   asignarTransferenciaAliasAction,
   cancelarCobroAliasAction,
   consultarCobroAliasAction,
+  soltarCobroAliasAction,
 } from '@/actions/mercadopago/verificacion-alias.action';
 
 const SEGUNDOS_ENTRE_CONSULTAS = 4;
@@ -61,6 +62,24 @@ function useTranscurrido(desde: string) {
   const [texto, setTexto] = useState(() => transcurridoDesde(desde));
   useForegroundPoll(() => setTexto(transcurridoDesde(desde)), 1000, { onlineOnly: false });
   return texto;
+}
+
+/**
+ * Cerrar la pantalla con la X mientras se espera una transferencia: no queda buscando. El backend
+ * mira una última vez (pudo entrar entre dos consultas) y, si sigue esperando, lo cancela. En
+ * revisión ya entró plata que puede ser de este cliente: queda abierto y se retoma al volver a
+ * abrir el auto. Recargar o perder la conexión no pasa por acá: eso se sigue retomando.
+ */
+export function soltarCobroAlias(cobro: CobroAlias | null, alCobrarse?: (cobro: CobroAlias) => void) {
+  if (!cobro || !abiertos.includes(cobro.estado)) return;
+  void soltarCobroAliasAction(cobro.id).then((r) => {
+    if (r.datos?.estado === 'CONFIRMADO') {
+      toast.success(`Llegó la transferencia de ${formatImporte(r.datos.importe)}: el cobro quedó registrado.`);
+      alCobrarse?.(r.datos);
+    } else if (r.datos?.estado === 'REVISION') {
+      toast.info('Entró una transferencia de ese importe. Al volver a abrir el auto, elegí si es la del cliente.');
+    }
+  });
 }
 
 /** Una transferencia que registró la salida: la confirmación común, con quién pagó. */

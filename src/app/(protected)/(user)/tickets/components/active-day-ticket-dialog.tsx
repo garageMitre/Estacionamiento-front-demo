@@ -22,7 +22,7 @@ import { TicketRegistrationForDay } from '@/types/ticket-registration-for-day.ty
 import { updateTicketRegistrationForDayStatusAction } from '@/actions/tickets/update-ticket-registration-for-day-status.action';
 import { PaymentMethodChoices, MedioCobro } from './payment-method-choices';
 import { CobroQrMercadoPago, PagoQrRecibido } from './cobro-qr-mercadopago';
-import { CobroAliasPanel, PagoRecibido } from './cobro-alias';
+import { CobroAliasPanel, PagoRecibido, soltarCobroAlias } from './cobro-alias';
 import { CobroMercadoPago } from '@/types/mercadopago.type';
 import { CobroAlias, DisponibilidadAlias, transferenciaManualPermitida } from '@/types/verificacion-alias.type';
 import { cobroAliasDeEstadiaAction, disponibilidadAliasAction, iniciarCobroAliasAction } from '@/actions/mercadopago/verificacion-alias.action';
@@ -194,7 +194,11 @@ export function ActiveDayTicketDialog({ registration, open, onOpenChange, delive
 
   return (
     <>
-      <ActionDialog open={open} onOpenChange={next => { if (!next && pagoConSalida) terminar(); else onOpenChange(next); }}>
+      <ActionDialog open={open} onOpenChange={next => {
+        if (!next && pagoConSalida) { terminar(); return; }
+        if (!next) soltarCobroAlias(cobroAlias, () => router.refresh());
+        onOpenChange(next);
+      }}>
         <ActionDialogContent className="md:max-w-[920px]">
           <ActionDialogHeader
             title={registration?.retired ? 'Detalle de estadía' : 'Estadía activa'}

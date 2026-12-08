@@ -12,6 +12,7 @@ import {
   disponibilidadAlias,
   editarAdicionalDeEmpresa,
   iniciarCobroAlias,
+  soltarCobroAlias,
 } from '@/services/verificacion-alias.service';
 import { mensajeDeFallo, serializarFallo, type FalloSerializado } from '@/lib/fallos-backend';
 
@@ -52,6 +53,10 @@ export async function ampliarCobroAliasAction(id: string) {
 
 export async function cancelarCobroAliasAction(id: string) {
   return intentar(() => cancelarCobroAlias(id));
+}
+
+export async function soltarCobroAliasAction(id: string) {
+  return intentar(() => soltarCobroAlias(id));
 }
 
 export async function configuracionAliasAction() {

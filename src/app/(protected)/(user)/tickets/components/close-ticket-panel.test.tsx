@@ -39,7 +39,7 @@ jest.mock('@/actions/tickets/pago-parcial.action', () => ({ pagoParcialEfectivoA
 jest.mock('@/actions/tickets/salida-anterior.action', () => ({ registrarSalidaAnteriorAction: jest.fn() }));
 jest.mock('@/actions/mercadopago/verificacion-alias.action', () => ({ disponibilidadAliasAction: async () => ({ datos: null }), cobroAliasDeEstadiaAction: async () => ({ cobro: null }), iniciarCobroAliasAction: jest.fn() }));
 jest.mock('./cobro-qr-mercadopago', () => ({ CobroQrMercadoPago: () => null }));
-jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => null }));
+jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => null, soltarCobroAlias: jest.fn() }));
 jest.mock('./eliminar-estadia', () => ({ EliminarEstadia: () => null }));
 jest.mock('./plate-camera-scan-button', () => ({ PlateCameraScanButton: ({ onRecognized }: { onRecognized: (plate: string) => void }) => <button type="button" onClick={() => onRecognized('SO128AA')}>Escanear patente</button> }));
 jest.mock('@/lib/toast', () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));

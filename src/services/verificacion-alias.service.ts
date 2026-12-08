@@ -47,6 +47,10 @@ export const ampliarCobroAlias = (id: string) => pedir<CobroAlias>(`/mercadopago
 
 export const cancelarCobroAlias = (id: string) => pedir<CobroAlias>(`/mercadopago/alias/cobros/${id}/cancelar`, enviar());
 
+// Cerrar la pantalla con la X: el backend mira una última vez y cancela solo si sigue esperando.
+export const soltarCobroAlias = (id: string) =>
+  pedir<CobroAlias>(`/mercadopago/alias/cobros/${id}/cancelar`, enviar({ soloSiEspera: true }));
+
 // ─── Administrador de la empresa ───────────────────────────────────────────
 
 export const configuracionAlias = () => pedir<ConfiguracionAlias>('/mercadopago/verificacion-alias');

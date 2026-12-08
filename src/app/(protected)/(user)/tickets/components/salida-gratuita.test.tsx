@@ -33,7 +33,7 @@ jest.mock('@/actions/tickets/salida-anterior.action', () => ({ registrarSalidaAn
 const aliasCobroDeEstadia = jest.fn(async () => ({ cobro: null }));
 jest.mock('@/actions/mercadopago/verificacion-alias.action', () => ({ disponibilidadAliasAction: async () => ({ datos: null }), cobroAliasDeEstadiaAction: (...a: unknown[]) => aliasCobroDeEstadia(...(a as [])), iniciarCobroAliasAction: jest.fn() }));
 jest.mock('./cobro-qr-mercadopago', () => ({ CobroQrMercadoPago: () => null }));
-jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => null }));
+jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => null, soltarCobroAlias: jest.fn() }));
 jest.mock('./eliminar-estadia', () => ({ EliminarEstadia: () => null }));
 jest.mock('./plate-camera-scan-button', () => ({ PlateCameraScanButton: () => null }));
 jest.mock('@/lib/toast', () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));

@@ -31,7 +31,7 @@ import { closeRegistrationAction } from '@/actions/tickets/close-registration.ac
 import { crearCobroMercadoPagoAction } from '@/actions/mercadopago/mercadopago.action';
 import { CobroMercadoPago } from '@/types/mercadopago.type';
 import { CobroQrMercadoPago, PagoQrRecibido } from './cobro-qr-mercadopago';
-import { CobroAliasPanel, PagoRecibido } from './cobro-alias';
+import { CobroAliasPanel, PagoRecibido, soltarCobroAlias } from './cobro-alias';
 import { CobroAlias, DisponibilidadAlias, transferenciaManualPermitida } from '@/types/verificacion-alias.type';
 import {
   cobroAliasDeEstadiaAction,
@@ -908,7 +908,7 @@ export function CloseTicketPanel({
   })();
 
   return (
-    <><ActionDialog open={open} onOpenChange={(o) => { if (isPending) return; if (!o && pagoConSalida) { cerrarTrasPago(); return; } if (!o) resetAll(); onOpenChange(o); }}>
+    <><ActionDialog open={open} onOpenChange={(o) => { if (isPending) return; if (!o && pagoConSalida) { cerrarTrasPago(); return; } if (!o) { soltarCobroAlias(cobroAlias, (c) => { if (c.salidaRegistrada) onSalidaRegistrada?.(c.registrationId); onSuccess?.(); }); resetAll(); } onOpenChange(o); }}>
       <ActionDialogContent className={summary ? 'md:max-w-[920px]' : undefined}>
         <ActionDialogHeader
           title={titulo}

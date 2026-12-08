@@ -14,7 +14,7 @@ jest.mock('@/actions/mercadopago/mercadopago.action', () => ({ crearCobroMercado
 jest.mock('@/actions/mercadopago/verificacion-alias.action', () => ({ disponibilidadAliasAction: jest.fn(), iniciarCobroAliasAction: jest.fn() }));
 jest.mock('@/lib/toast', () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 jest.mock('./cobro-qr-mercadopago', () => ({ CobroQrMercadoPago: () => <p>QR del anticipo</p> }));
-jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => <p>Esperando la transferencia</p> }));
+jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => <p>Esperando la transferencia</p>, soltarCobroAlias: jest.fn() }));
 
 const franjas = [
   { id: 'h1', vehicleType: 'AUTO', uptoMinutes: 60, label: '1 hora', price: 3500 },
