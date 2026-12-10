@@ -4,6 +4,9 @@ import { writeFileSync } from 'node:fs';
 import { BarcodeTicketsSetting, OperationSettings } from './operation-settings';
 import { updateTicketScheduleAction } from '@/actions/tickets/update-ticket-schedule.action';
 import { getCashConfigurationAction, saveCajaAction } from '@/actions/turnos/cajas.action';
+// El sueldo está apagado en el producto (src/lib/sueldos.ts); estas pruebas cubren las dos posiciones.
+const mockSueldos = { activos: true };
+jest.mock('@/lib/sueldos', () => ({ get SUELDOS_ACTIVOS() { return mockSueldos.activos; } }));
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }) }));
 jest.mock('@/actions/tickets/update-ticket-schedule.action', () => ({ updateTicketScheduleAction: jest.fn() }));
 jest.mock('@/actions/turnos/cajas.action', () => ({ getCashConfigurationAction: jest.fn(), saveCajaAction: jest.fn() }));
@@ -16,7 +19,7 @@ configure({ asyncUtilTimeout: 4000 });
 const continuar = async () => fireEvent.click(await screen.findByRole('button', { name: /^Continuar/ }));
 const opcion = (nombre: string) => screen.getByRole('radio', { name: new RegExp('^' + nombre) });
 const guardar = () => fireEvent.click(screen.getByRole('button', { name: /^Guardar cambios/ }));
-beforeEach(() => { jest.clearAllMocks(); jest.mocked(getCashConfigurationAction).mockResolvedValue({ configuration: { cajas, usuarios, hayTurnosAbiertos: false } }); jest.mocked(updateTicketScheduleAction).mockResolvedValue({ success: 'ok' }); jest.mocked(saveCajaAction).mockResolvedValue({ caja: cajas[0] }); });
+beforeEach(() => { mockSueldos.activos = true; jest.clearAllMocks(); jest.mocked(getCashConfigurationAction).mockResolvedValue({ configuration: { cajas, usuarios, hayTurnosAbiertos: false } }); jest.mocked(updateTicketScheduleAction).mockResolvedValue({ success: 'ok' }); jest.mocked(saveCajaAction).mockResolvedValue({ caja: cajas[0] }); });
 
 test('activar es obligatorio; cada paso guarda lo suyo al continuar', async () => {
   render(<OperationSettings shiftsEnabled={false} />);
@@ -243,4 +246,33 @@ test('con la medianoche en «Se cierra todo», la muestra así y al continuar en
 test('sin turnos, los pasos siguientes explican qué falta', () => {
   render(<OperationSettings shiftsEnabled={false} />);
   expect(screen.getByRole('button', { name: 'Paso 2: Modo · Requiere turnos' })).toBeDisabled();
+});
+
+describe('con el sueldo apagado (src/lib/sueldos.ts)', () => {
+  beforeEach(() => { mockSueldos.activos = false; });
+
+  test('editando no aparece el sueldo, ni en el resumen ni como pregunta, aunque haya uno guardado', async () => {
+    render(<OperationSettings shiftsEnabled sueldoAutomatico sueldosPorUsuario={[{ usuarioId: 'u1', importe: 10000 }]} />);
+    const resumen = screen.getByLabelText('Así trabaja tu playa');
+    await waitFor(() => expect(resumen).toHaveTextContent('1 caja'));
+    expect(resumen).not.toHaveTextContent('Sueldo');
+    expect(screen.queryByRole('radiogroup', { name: '¿Se retira sueldo de la caja?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: '¿Cuántas personas cobran a la vez?' })).toBeInTheDocument();
+  });
+
+  test('el recorrido termina en Cajas (tres pasos) y guarda sus cambios al terminar, sin tocar el sueldo', async () => {
+    render(<OperationSettings shiftsEnabled={false} multipleShiftsEnabled />);
+    expect(screen.getByText(/Paso 1 de 3/)).toBeInTheDocument();
+    fireEvent.click(opcion('Sí, con turnos'));
+    await continuar();
+    await screen.findByRole('radio', { name: /^Varias personas a la vez/ });
+    await continuar();
+    const fondo = await screen.findByRole('radiogroup', { name: 'Fondo de Entrada lateral' });
+    fireEvent.click(within(fondo).getByRole('radio', { name: 'Sin fondo' }));
+    expect(screen.queryByRole('button', { name: /^Continuar/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(saveCajaAction).toHaveBeenCalledWith({ nombre: 'Entrada lateral', activa: true, fondoObjetivo: 0 }, 'lateral'));
+    expect(updateTicketScheduleAction).not.toHaveBeenCalledWith(expect.objectContaining({ sueldoAutomatico: expect.anything() }));
+    expect(screen.queryByRole('radiogroup', { name: '¿Se retira sueldo de la caja?' })).not.toBeInTheDocument();
+  });
 });

@@ -30,6 +30,7 @@ import { getCashContextAction } from '@/actions/turnos/cash-context.action';
 import { openTurnoAction } from '@/actions/turnos/open-turno.action';
 import { closeTurnoAction } from '@/actions/turnos/close-turno.action';
 import { addCashMovementAction } from '@/actions/turnos/cajas.action';
+import { SUELDOS_ACTIVOS } from '@/lib/sueldos';
 
 const money = (n: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n);
 const date = (s: string) => new Date(s).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' });
@@ -114,7 +115,8 @@ export function TurnoBar({ onUpdated, turnoId, revision = 0, variant = 'button',
   const expected = comparacionVigente?.esperado ?? 0;
   const closingDifference = comparacionVigente?.diferencia ?? 0;
   const reserve = active?.fondoObjetivo ?? caja?.fondoObjetivo ?? 0;
-  const salaryExpected = active?.sueldoPrevisto ?? 0;
+  // Con el sueldo apagado (src/lib/sueldos.ts) no se ofrece retirarlo; el backend tampoco lo prevé.
+  const salaryExpected = SUELDOS_ACTIVOS ? active?.sueldoPrevisto ?? 0 : 0;
   const salaryBase = amountValid(counted) ? Number(counted) : 0;
   // Dejar menos que el fondo libera efectivo para el sueldo (el fondo es una referencia); dejar más no
   // lo saca: se compara con el menor de los dos, igual que el backend. Sin elegir todavía, con el fondo.

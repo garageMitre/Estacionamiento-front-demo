@@ -13,6 +13,9 @@ import { getEstadiasAbiertasTurnoAction } from '@/actions/turnos/estadias-abiert
 import { getConciliacionAction } from '@/actions/turnos/conciliacion.action';
 import { compararConteoAction } from '@/actions/turnos/comparar-conteo.action';
 jest.mock('next-auth/react', () => ({ useSession: jest.fn() }));
+// El sueldo está apagado en el producto (src/lib/sueldos.ts); estas pruebas cubren las dos posiciones.
+const mockSueldos = { activos: true };
+jest.mock('@/lib/sueldos', () => ({ get SUELDOS_ACTIVOS() { return mockSueldos.activos; } }));
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/tickets' }));
 jest.mock('@/actions/turnos/cash-context.action', () => ({ getCashContextAction: jest.fn() }));
 jest.mock('@/actions/turnos/close-turno.action', () => ({ closeTurnoAction: jest.fn() }));
@@ -86,7 +89,7 @@ const compararYEsperar = async () => {
 };
 // La apertura con un cierre anterior también es ciega: lo que dejó aparece al comparar.
 const compararRecibido = () => fireEvent.click(screen.getByRole('button', { name: 'Comparar con lo que dejó' }));
-beforeEach(() => { jest.clearAllMocks(); jest.mocked(useSession).mockReturnValue({ data: { user }, status: 'authenticated' } as ReturnType<typeof useSession>); jest.mocked(getCashContextAction).mockResolvedValue({ context: context() }); jest.mocked(openTurnoAction).mockResolvedValue({ error: 'Prueba' }); jest.mocked(closeTurnoAction).mockResolvedValue({ error: 'Prueba' });
+beforeEach(() => { mockSueldos.activos = true; jest.clearAllMocks(); jest.mocked(useSession).mockReturnValue({ data: { user }, status: 'authenticated' } as ReturnType<typeof useSession>); jest.mocked(getCashContextAction).mockResolvedValue({ context: context() }); jest.mocked(openTurnoAction).mockResolvedValue({ error: 'Prueba' }); jest.mocked(closeTurnoAction).mockResolvedValue({ error: 'Prueba' });
   jest.mocked(compararConteoAction).mockImplementation(async (id, conteo) => {
     const esperado = await esperadoSimulado(id);
     const contado = conteo.efectivoContado ?? (conteo.desglose ?? []).reduce((s, f) => s + f.denominacion * f.cantidad, 0);
@@ -850,4 +853,22 @@ test('de los billetes se puede volver al total, que queda con lo que sumaron', a
   fireEvent.click(screen.getByRole('button', { name: 'Escribir el total' }));
   expect(screen.getByLabelText('Total que contaste, incluido el fondo')).toHaveValue(800);
   expect(screen.queryByLabelText('$ 20.000')).not.toBeInTheDocument();
+});
+
+test('con el sueldo apagado, un turno que lo tenía previsto cierra sin ofrecerlo ni retirarlo', async () => {
+  mockSueldos.activos = false;
+  const active = { ...shift(), efectivoDisponible: 105000, fondoObjetivo: 15000, sueldoPrevisto: 25000 };
+  jest.mocked(getCashContextAction).mockResolvedValue({ context: context(active) });
+  render(<TurnoBar />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Mi turno' }));
+  const close = await screen.findByRole('button', { name: 'Cerrar mi turno y contar la caja' });
+  await waitFor(() => expect(close).toBeEnabled()); fireEvent.click(close);
+  await contar(active.efectivoDisponible);
+  fireEvent.click(within(screen.getByRole('group', { name: 'Opciones rápidas: Cuánto dejás para el próximo turno' })).getAllByRole('button')[0]);
+  expect(screen.queryByRole('switch', { name: /sueldo/i })).not.toBeInTheDocument();
+  expect(screen.queryByText(/sueldo/i)).not.toBeInTheDocument();
+  // Todo lo que no queda en la caja es retiro de recaudación: 105.000 − 15.000.
+  expect(screen.getByRole('region', { name: 'Cómo queda la caja' })).toHaveTextContent(new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(90000).replace(/\s/g, ' '));
+  const confirmar = screen.getByRole('button', { name: /^Confirmar cierre de turno y caja/ }); await waitFor(() => expect(confirmar).toBeEnabled()); fireEvent.click(confirmar);
+  await waitFor(() => expect(closeTurnoAction).toHaveBeenCalledWith(active.id, expect.objectContaining({ sueldoEsperado: 0, sinSueldo: false, efectivoParaSiguiente: 15000 })));
 });

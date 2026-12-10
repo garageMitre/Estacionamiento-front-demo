@@ -15,6 +15,7 @@ import { updateTicketScheduleAction } from '@/actions/tickets/update-ticket-sche
 import { getCashConfigurationAction, saveCajaAction } from '@/actions/turnos/cajas.action';
 import { Caja } from '@/types/turno.type';
 import { EVENTO_PASO_TERMINADO } from '@/types/configuracion-inicial.type';
+import { SUELDOS_ACTIVOS } from '@/lib/sueldos';
 
 type ScheduleChange = Parameters<typeof updateTicketScheduleAction>[0];
 type Usuario = { id: string; firstName: string; lastName: string; username: string };
@@ -145,12 +146,20 @@ export function OperationSettings(props: { shiftsEnabled: boolean; multipleShift
     if (step === 2 && modoCambiado) { event.preventDefault(); save(cambioModo(), () => { setSavedMultiple(multiple); setSavedMedianoche(medianoche); setStep(3); }); return; }
     if (step === 3 && cajasCambiadas.length) { event.preventDefault(); startTransition(async () => { if (await guardarCajas()) { toast.success('Cajas guardadas'); setStep(4); } }); }
   };
+  const salir = () => {
+    if (props.enConfiguracionInicial) window.dispatchEvent(new Event(EVENTO_PASO_TERMINADO));
+    else router.push('/admin/configuracion');
+  };
+  // Con el sueldo apagado (src/lib/sueldos.ts), Cajas es el último paso: sus cambios se guardan al
+  // terminar, como antes al seguir al paso del sueldo.
+  const cajasAlTerminar = !SUELDOS_ACTIVOS && cajasCambiadas.length > 0;
   const finish = () => {
-    if (!salaryChanged) {
-      if (props.enConfiguracionInicial) window.dispatchEvent(new Event(EVENTO_PASO_TERMINADO));
-      else router.push('/admin/configuracion');
+    if (cajasAlTerminar) {
+      if (!cajasValidas) return;
+      startTransition(async () => { if (await guardarCajas()) { toast.success('Cajas guardadas'); salir(); } });
       return;
     }
+    if (!salaryChanged) { salir(); return; }
     if (!salaryValid) return;
     save({ sueldoAutomatico: salaryEnabled, sueldosPorUsuario: selectedSalaries }, () => setSavedSalary({ enabled: salaryEnabled, lista: selectedSalaries }));
   };
@@ -186,7 +195,7 @@ export function OperationSettings(props: { shiftsEnabled: boolean; multipleShift
 
   const encabezado = (numero: number, titulo: string, texto: string, optional = false) => sections
     ? <div className="flex items-baseline gap-3.5"><span aria-hidden className="gm-mono text-[13px] text-gm-yellow">{String(numero).padStart(2, '0')}</span><div className="min-w-0"><h3 className="text-lg font-semibold">{titulo}</h3><p className="mt-1 text-sm text-muted-foreground">{texto}</p></div></div>
-    : <SetupStepHeading number={numero} total={4} title={titulo} optional={optional}>{texto}</SetupStepHeading>;
+    : <SetupStepHeading number={numero} total={SUELDOS_ACTIVOS ? 4 : 3} title={titulo} optional={optional}>{texto}</SetupStepHeading>;
   const reintentar = <Button variant="outline" type="button" onClick={() => void cargar()} disabled={configLoading}>Reintentar</Button>;
 
   const seccionActivar = <section className="space-y-4">
@@ -271,7 +280,7 @@ export function OperationSettings(props: { shiftsEnabled: boolean; multipleShift
       ['Cobran', savedMultiple ? 'Varias personas a la vez' : 'Una persona a la vez'],
       ['A las 00:00', savedMedianoche ? 'Sigue trabajando' : 'Se cierra todo'],
       ...(config ? [['Cajas', cajasActivas === 1 ? '1 caja' : `${cajasActivas} cajas`] as [string, string]] : []),
-      ['Sueldo', conSueldo ? (conSueldo === 1 ? '1 persona' : `${conSueldo} personas`) : 'Sin retiro'],
+      ...(SUELDOS_ACTIVOS ? [['Sueldo', conSueldo ? (conSueldo === 1 ? '1 persona' : `${conSueldo} personas`) : 'Sin retiro'] as [string, string]] : []),
     ];
     return <div className="space-y-8">
       <dl aria-label="Así trabaja tu playa" className="flex flex-wrap gap-2">
@@ -282,9 +291,9 @@ export function OperationSettings(props: { shiftsEnabled: boolean; multipleShift
         ? <>
           <div className="border-t border-gm-line pt-8">{seccionModo}</div>
           <div className="border-t border-gm-line pt-8">{seccionCajas}</div>
-          <div className="border-t border-gm-line pt-8">{seccionSueldo}</div>
+          {SUELDOS_ACTIVOS && <div className="border-t border-gm-line pt-8">{seccionSueldo}</div>}
         </>
-        : <p className="rounded-2xl border border-dashed border-gm-line-strong p-4 text-sm text-muted-foreground">Con turnos vas a poder elegir cuántas personas cobran a la vez, qué pasa a las 00:00, las cajas y el sueldo.</p>}
+        : <p className="rounded-2xl border border-dashed border-gm-line-strong p-4 text-sm text-muted-foreground">Con turnos vas a poder elegir cuántas personas cobran a la vez, qué pasa a las 00:00{SUELDOS_ACTIVOS ? ', las cajas y el sueldo' : ' y las cajas'}.</p>}
       <div className={cn('flex flex-wrap items-center gap-3 rounded-[22px] border border-gm-line bg-gm-surface/95 p-4 backdrop-blur', hayCambios && 'sticky bottom-4 z-20 shadow-[0_-12px_40px_-12px_rgb(0_0_0/0.8)]')}>
         <p role="status" className={cn('mr-auto flex items-center gap-2 text-sm', motivoBloqueo ? 'text-destructive' : hayCambios ? 'text-gm-atencion' : 'text-muted-foreground')}>
           <span aria-hidden className={cn('size-2 shrink-0 rounded-full', hayCambios ? 'bg-gm-atencion' : 'bg-gm-ok')} />
@@ -303,11 +312,11 @@ export function OperationSettings(props: { shiftsEnabled: boolean; multipleShift
 
   const modoCorto = (varias: boolean) => varias ? 'Varias personas' : 'Una persona';
   return <SetupStepper
-    titles={['Activar', 'Modo', 'Cajas', 'Sueldo']}
+    titles={SUELDOS_ACTIVOS ? ['Activar', 'Modo', 'Cajas', 'Sueldo'] : ['Activar', 'Modo', 'Cajas']}
     step={step}
     onStepChange={target => { if (savedShifts || target === 1) setStep(target); }}
     onComplete={finish}
-    completeLabel={pending ? 'Guardando…' : salaryChanged ? 'Guardar' : 'Listo'}
+    completeLabel={pending ? 'Guardando…' : salaryChanged || cajasAlTerminar ? 'Guardar' : 'Listo'}
     nextLabel={step === 1 && turningOff ? 'Desactivar turnos' : pending ? 'Guardando…' : 'Continuar'}
     disabled={pending}
     nextDisabled={(step === 1 && !shifts && !savedShifts) || (step === 2 && multiple !== savedMultiple && modoBloqueado) || (step === 3 && !cajasValidas) || (step === 4 && !salaryValid)}
@@ -327,7 +336,7 @@ export function OperationSettings(props: { shiftsEnabled: boolean; multipleShift
     <Step key="activar">{seccionActivar}</Step>
     <Step key="modo">{seccionModo}</Step>
     <Step key="cajas">{seccionCajas}</Step>
-    <Step key="sueldo">{seccionSueldo}</Step>
+    {SUELDOS_ACTIVOS && <Step key="sueldo">{seccionSueldo}</Step>}
   </SetupStepper>;
 }
 
