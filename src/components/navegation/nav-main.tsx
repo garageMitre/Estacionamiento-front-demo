@@ -220,12 +220,14 @@ export function NavMain({ items }: { items: NavItem[] }) {
 // línea: el degradado queda solo para la sección donde estás.
 export function NavVolver() {
   const { isMobile, setOpenMobile } = useSidebar();
+  // Una playa solo de cocheras mensuales no tiene Entradas y salidas: su mostrador es Inquilinos.
+  const { ticketsHabilitados = true } = useTenant();
   return (
     <SidebarGroup className="pb-0">
       <SidebarMenu className={CENTRADO}>
         <SidebarMenuItem>
           <SidebarMenuButton asChild tooltip="Volver al mostrador" className={ITEM}>
-            <Link href="/tickets" onClick={() => { if (isMobile) setOpenMobile(false); }} className="flex w-full items-center gap-3">
+            <Link href={ticketsHabilitados ? '/tickets' : '/renters'} onClick={() => { if (isMobile) setOpenMobile(false); }} className="flex w-full items-center gap-3">
               <span className={CAJITA}>
                 <ArrowLeft aria-hidden />
               </span>

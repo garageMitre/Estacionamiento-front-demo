@@ -3,9 +3,12 @@ export const fetchCache = "force-no-store";
 
 import { currentUser } from "@/lib/auth";
 import { readTicketsOperation } from '@/lib/tickets-operation.server';
+import { exigirTickets } from '@/lib/modalidad.server';
 import { TicketsLiveData } from './components/tickets-live-data';
 
 export default async function TicketPage() {
+  // Solo cocheras mensuales: su mostrador es Inquilinos (también es a donde se entra al iniciar sesión).
+  await exigirTickets();
   const user = await currentUser();
   const initial = await readTicketsOperation();
 

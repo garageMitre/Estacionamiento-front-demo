@@ -72,8 +72,9 @@ export function OperationalNavUser({
 }) {
   const [openBoxDialog, setOpenBoxDialog] = useState(false);
   // En una playa gratuita no hay planilla de caja, gastos e ingresos, tarifas ni inquilinos.
-  const { inquilinosEnabled, cobroHabilitado } = useTenant();
-  const SECCIONES_ADMIN = seccionesAdmin(cobroHabilitado, userNav.role === 'SUPER_ADMIN');
+  // Solo cocheras mensuales: sin Entradas y salidas.
+  const { inquilinosEnabled, cobroHabilitado, ticketsHabilitados = true } = useTenant();
+  const SECCIONES_ADMIN = seccionesAdmin(cobroHabilitado, userNav.role === 'SUPER_ADMIN', false, ticketsHabilitados);
   const [openPaymentsDialog, setOpenPaymentsDialog] = useState(false);
   const unreadCount = notas.unreadIds.length;
   const hasNewNoteAlert = unreadCount > 0;
@@ -120,7 +121,7 @@ export function OperationalNavUser({
       label: 'Operación',
       children: [
         // El mismo nombre que el título de la pantalla: «Tickets» no aparecía en ningún otro lado.
-        { value: '/tickets', label: 'Entradas y salidas', icon: <TicketIcon /> },
+        ...(ticketsHabilitados ? [{ value: '/tickets', label: 'Entradas y salidas', icon: <TicketIcon /> }] : []),
         ...(inquilinosEnabled ? [{ value: '/renters', label: 'Inquilinos', icon: <Users /> }] : []),
         ...(gastosOperador ? [{ label: 'Gastos e ingresos', icon: <Banknote />, accion: abrirGastos }] : []),
         ...(!hasNewNoteAlert ? [{ value: '/notes', label: 'Avisos', icon: <Bell /> }] : []),
@@ -252,12 +253,14 @@ export function OperationalNavUser({
             activa={pathname === '/tickets' || pathname.startsWith('/renters') || (!hasNewNoteAlert && pathname === '/notes')}
             onAlternar={() => alternarRama('operacion')}
           >
-            <Link href="/tickets">
-              <HojaDeRama activa={pathname === '/tickets'}>
-                <TicketIcon className="size-3.5" />
-                Tickets
-              </HojaDeRama>
-            </Link>
+            {ticketsHabilitados && (
+              <Link href="/tickets">
+                <HojaDeRama activa={pathname === '/tickets'}>
+                  <TicketIcon className="size-3.5" />
+                  Tickets
+                </HojaDeRama>
+              </Link>
+            )}
 
             {/* Sección opcional: la prende el super admin en cada playa. */}
             {inquilinosEnabled && (

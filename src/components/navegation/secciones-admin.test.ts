@@ -35,3 +35,12 @@ test('el superadministrador ve la administración de la playa sin el plan de una
   expect(seccionesAdmin(true, true)).not.toContainEqual({ label: 'Mi plan', url: '/admin/plan' });
   expect(seccionesAdmin(true, true)).toContainEqual({ label: 'Caja', url: '/admin/caja' });
 });
+
+test('solo cocheras mensuales: sin Panel, Tarifas, Vehículos, Frecuentes ni Tipos de vehículo; con Caja y su configuración', () => {
+  const secciones = seccionesAdmin(true, false, true, false);
+  expect(secciones.map((s) => s.label)).toEqual(['Usuarios', 'Caja', 'Configuración', 'Mi plan']);
+  expect(secciones.find((s) => s.label === 'Configuración')?.items?.map((i) => i.url)).toEqual([
+    '/admin/configuracion/turnos', '/admin/configuracion/comprobantes', '/admin/configuracion/mercadopago',
+  ]);
+  expect(secciones.find((s) => s.label === 'Caja')?.items?.map((i) => i.label)).toEqual(['Turnos', 'Ingresos y gastos']);
+});

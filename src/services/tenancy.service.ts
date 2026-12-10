@@ -163,12 +163,14 @@ async function modificar(path: string, method: string, body?: unknown) {
     throw new Error(await leerError(response, "No se pudo guardar el cambio."));
   return response.json();
 }
-// Modalidad de operación (Con cobro / Gratuito): qué bloquea o conviene saber antes, y el cambio.
+// Modalidad de operación (Con cobro / Gratuito / Solo cocheras mensuales): qué bloquea o conviene
+// saber antes de pasar a `destino`, y el cambio. Sin destino, el backend propone el de siempre.
 // Solo el super admin; el backend vuelve a verificar los pendientes dentro de la transacción.
 export type PendienteModalidad = { code: string; cantidad: number; mensaje: string };
 export type PrevisualizacionModalidad = { modalidad: Modalidad; destino: Modalidad; bloqueos: PendienteModalidad[]; avisos: PendienteModalidad[] };
-export async function previsualizarModalidad(playaId: string): Promise<PrevisualizacionModalidad> {
-  const response = await fetch(`${BASE_URL}/tenancy/playas/${playaId}/modalidad`, { cache: "no-store", headers: await getAuthHeaders() });
+export async function previsualizarModalidad(playaId: string, destino?: Modalidad): Promise<PrevisualizacionModalidad> {
+  const query = destino ? `?destino=${encodeURIComponent(destino)}` : "";
+  const response = await fetch(`${BASE_URL}/tenancy/playas/${playaId}/modalidad${query}`, { cache: "no-store", headers: await getAuthHeaders() });
   if (!response.ok) throw new Error(await leerError(response, "No se pudo consultar la modalidad."));
   return response.json();
 }

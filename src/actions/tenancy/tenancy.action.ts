@@ -201,10 +201,11 @@ export async function quitarPatentesAction(playaId: string) {
   }
 }
 
-// Modalidad de operación de una playa (Con cobro / Gratuito). Solo el super admin.
-export async function previsualizarModalidadAction(playaId: string) {
+// Modalidad de operación de una playa (Con cobro / Gratuito / Solo cocheras mensuales). Solo el
+// super admin.
+export async function previsualizarModalidadAction(playaId: string, destino?: Modalidad) {
   try {
-    return { datos: await previsualizarModalidad(playaId) };
+    return { datos: await previsualizarModalidad(playaId, destino) };
   } catch (error) {
     return { error: mensaje(error, "No se pudo consultar la modalidad.") };
   }

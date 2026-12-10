@@ -7,13 +7,15 @@ export type SeccionAdmin = { label: string; url: string; items?: { label: string
 const conItems = (seccion: SeccionAdmin, items: { label: string; url: string }[]): SeccionAdmin =>
   items.length > 1 ? { ...seccion, items } : seccion;
 
-export function seccionesAdmin(cobroHabilitado: boolean, superAdmin = false, shiftsEnabled = false): SeccionAdmin[] {
+// Una playa solo de cocheras mensuales (ticketsHabilitados = false) no tiene panel (se arma con
+// estadías), tarifas por hora, planilla de vehículos, frecuentes ni tipos de vehículo: no recibe
+// vehículos de rotación.
+export function seccionesAdmin(cobroHabilitado: boolean, superAdmin = false, shiftsEnabled = false, ticketsHabilitados = true): SeccionAdmin[] {
   return [
-    { label: 'Panel', url: '/admin/dashboard' },
+    ...(ticketsHabilitados ? [{ label: 'Panel', url: '/admin/dashboard' }] : []),
     { label: 'Usuarios', url: '/admin/users' },
-    ...(cobroHabilitado ? [{ label: 'Tarifas', url: '/admin/tarifas' }] : []),
-    { label: 'Vehículos', url: '/admin/vehiculos' },
-    { label: 'Frecuentes', url: '/admin/frecuentes' },
+    ...(cobroHabilitado && ticketsHabilitados ? [{ label: 'Tarifas', url: '/admin/tarifas' }] : []),
+    ...(ticketsHabilitados ? [{ label: 'Vehículos', url: '/admin/vehiculos' }, { label: 'Frecuentes', url: '/admin/frecuentes' }] : []),
     // { label: 'Tipos de cochera', url: '/admin/parking-type' },
     ...(cobroHabilitado ? [conItems({ label: 'Caja', url: '/admin/caja' }, [
       ...(shiftsEnabled ? [{ label: 'Turnos', url: '/admin/caja/turnos' }] : []),
@@ -23,7 +25,7 @@ export function seccionesAdmin(cobroHabilitado: boolean, superAdmin = false, shi
     // MercadoPago es de una empresa: el super admin no tiene una.
     conItems({ label: 'Configuración', url: '/admin/configuracion' }, [
       ...(cobroHabilitado ? [{ label: 'Turnos de caja', url: '/admin/configuracion/turnos' }] : []),
-      { label: 'Tipos de vehículo', url: '/admin/configuracion/vehiculos' },
+      ...(ticketsHabilitados ? [{ label: 'Tipos de vehículo', url: '/admin/configuracion/vehiculos' }] : []),
       ...(cobroHabilitado ? [{ label: 'Comprobantes', url: '/admin/configuracion/comprobantes' }] : []),
       ...(cobroHabilitado && !superAdmin ? [{ label: 'Mercado Pago', url: '/admin/configuracion/mercadopago' }] : []),
     ]),

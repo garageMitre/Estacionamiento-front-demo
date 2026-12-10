@@ -23,6 +23,9 @@ export type ConfiguracionInicial = {
 export type EstadoConfiguracionInicial = {
   playa: { id: string; nombre: string; direccion: string | null };
   configuracion: ConfiguracionInicial;
+  // Los pasos que aplican a esta playa según su modalidad (sin tipos de vehículo, tarifas ni pases
+  // en una solo de cocheras mensuales). Un backend anterior no lo manda: entonces, todos.
+  pasos?: PasoConfiguracion[];
 };
 
 export type AvanceConfiguracion = {

@@ -27,8 +27,6 @@ const EXPO = [0.16, 1, 0.3, 1] as const;
 const EXPO_SALIDA = [0.7, 0, 0.84, 0] as const;
 const RESORTE_VALORES = { stiffness: 260, damping: 32, mass: 0.9 };
 const RESORTE = { type: 'spring', ...RESORTE_VALORES } as const;
-const TOTAL = PASOS_CONFIGURACION.length;
-const OBLIGATORIOS = PASOS_CONFIGURACION.filter((p) => !PASOS_OMITIBLES.includes(p));
 
 const TEXTOS: Record<Pantalla, { ojo: string; titulo: string; bajada: string }> = {
   inicio: { ojo: 'Playa nueva', titulo: 'Configuremos tu playa.', bajada: 'Unos pasos cortos y quedás listo para cobrar. Todo se guarda a medida que avanzás: si tenés que irte, seguís después desde donde quedaste.' },
@@ -59,8 +57,11 @@ const FALTA: Record<PasoConfiguracion, string> = {
   usuarios: 'Creá una cuenta o dejalo para después.',
 };
 
-const indice = (pantalla: Pantalla) => (pantalla === 'inicio' ? -1 : pantalla === 'fin' ? TOTAL : PASOS_CONFIGURACION.indexOf(pantalla));
-const siguiente = (paso: PasoConfiguracion): PasoConfiguracion | 'fin' => PASOS_CONFIGURACION[PASOS_CONFIGURACION.indexOf(paso) + 1] ?? 'fin';
+// Los pasos de esta playa los manda el backend según su modalidad (una solo de cocheras mensuales
+// no tiene tipos de vehículo, tarifas ni pases); sin ese dato, todos.
+type Pasos = readonly PasoConfiguracion[];
+const indiceEn = (pasos: Pasos, pantalla: Pantalla) => (pantalla === 'inicio' ? -1 : pantalla === 'fin' ? pasos.length : pasos.indexOf(pantalla));
+const siguienteEn = (pasos: Pasos, paso: PasoConfiguracion): PasoConfiguracion | 'fin' => pasos[pasos.indexOf(paso) + 1] ?? 'fin';
 const dos = (n: number) => String(n).padStart(2, '0');
 // La dirección se guarda en un solo campo: «calle y número, ciudad».
 const partirDireccion = (direccion: string | null) => {
@@ -146,19 +147,19 @@ function Franja({ quieto }: { quieto: boolean }) {
 // ── Recorrido ──────────────────────────────────────────────────────────────────────────────────
 // La misma lista en las tres escenas: en la bienvenida anticipa los pasos, durante el recorrido es
 // la columna de la izquierda y al final es el resumen. Al cambiar de escena las filas viajan.
-function ListaPasos({ modo, pantalla, hechos, omitidos, alcanzable, onIr, quieto }: {
-  modo: Modo; pantalla: Pantalla; hechos: PasoConfiguracion[]; omitidos: PasoConfiguracion[];
+function ListaPasos({ pasos, modo, pantalla, hechos, omitidos, alcanzable, onIr, quieto }: {
+  pasos: Pasos; modo: Modo; pantalla: Pantalla; hechos: PasoConfiguracion[]; omitidos: PasoConfiguracion[];
   alcanzable: (paso: PasoConfiguracion) => boolean; onIr: (paso: PasoConfiguracion) => void; quieto: boolean;
 }) {
-  const actual = indice(pantalla);
+  const actual = indiceEn(pasos, pantalla);
   return (
     <ol className="relative space-y-1">
       {modo === 'paso' && (
         <span aria-hidden className="absolute bottom-6 left-[26px] top-6 w-px bg-white/[0.08]">
-          <motion.span className="block h-full w-full origin-top bg-gm-yellow/70" initial={false} animate={{ scaleY: Math.max(0, actual) / (TOTAL - 1) }} transition={quieto ? { duration: 0 } : RESORTE} />
+          <motion.span className="block h-full w-full origin-top bg-gm-yellow/70" initial={false} animate={{ scaleY: Math.max(0, actual) / (pasos.length - 1) }} transition={quieto ? { duration: 0 } : RESORTE} />
         </span>
       )}
-      {PASOS_CONFIGURACION.map((paso, i) => {
+      {pasos.map((paso, i) => {
         const hecho = hechos.includes(paso), omitido = omitidos.includes(paso) && !hecho, activo = paso === pantalla;
         const opcional = PASOS_OMITIBLES.includes(paso);
         const puede = modo === 'paso' && !activo && alcanzable(paso);
@@ -253,9 +254,16 @@ export function AsistenteConfiguracion({ estado, contenido, listos: listosServid
   const router = useRouter();
   const quieto = !!useReducedMotion();
   const { types: vehiculos } = useVehicleTypes();
+  const pasos: Pasos = estado.pasos?.length ? estado.pasos : PASOS_CONFIGURACION;
+  const TOTAL = pasos.length;
+  const OBLIGATORIOS = pasos.filter((p) => !PASOS_OMITIBLES.includes(p));
+  const indice = (p: Pantalla) => indiceEn(pasos, p);
+  const siguiente = (p: PasoConfiguracion) => siguienteEn(pasos, p);
   const [hechos, setHechos] = useState<PasoConfiguracion[]>(estado.configuracion.hechos ?? []);
   const [omitidos, setOmitidos] = useState<PasoConfiguracion[]>(estado.configuracion.omitidos ?? []);
-  const [pantalla, setPantalla] = useState<Pantalla>(() => estado.configuracion.paso ?? (hechos.length ? PASOS_CONFIGURACION.find((p) => !hechos.includes(p)) ?? 'usuarios' : 'inicio'));
+  // Un paso guardado que ya no aplica (la playa cambió de modalidad a mitad del recorrido) no se retoma.
+  const guardado = estado.configuracion.paso && pasos.includes(estado.configuracion.paso) ? estado.configuracion.paso : undefined;
+  const [pantalla, setPantalla] = useState<Pantalla>(() => guardado ?? (hechos.length ? pasos.find((p) => !hechos.includes(p)) ?? 'usuarios' : 'inicio'));
   const [sentido, setSentido] = useState(1);
   const [nombre, setNombre] = useState(estado.playa.nombre);
   const [calle, setCalle] = useState(() => partirDireccion(estado.playa.direccion).calle);
@@ -278,8 +286,8 @@ export function AsistenteConfiguracion({ estado, contenido, listos: listosServid
     if (paso === 'turnos') return hechos.includes('turnos');
     return !!(listosServidor[paso] || listosEvento[paso]);
   };
-  const frontera = PASOS_CONFIGURACION.findIndex((p) => !hechos.includes(p) && !omitidos.includes(p));
-  const alcanzable = (paso: PasoConfiguracion) => PASOS_CONFIGURACION.indexOf(paso) <= (frontera === -1 ? TOTAL - 1 : frontera);
+  const frontera = pasos.findIndex((p) => !hechos.includes(p) && !omitidos.includes(p));
+  const alcanzable = (paso: PasoConfiguracion) => pasos.indexOf(paso) <= (frontera === -1 ? TOTAL - 1 : frontera);
   const faltan = OBLIGATORIOS.filter((p) => !hechos.includes(p));
 
   const ir = (destino: Pantalla) => {
@@ -369,7 +377,7 @@ export function AsistenteConfiguracion({ estado, contenido, listos: listosServid
     };
   }, []);
 
-  const atras = () => saltar(actual <= 0 ? 'inicio' : PASOS_CONFIGURACION[actual - 1]);
+  const atras = () => saltar(actual <= 0 ? 'inicio' : pasos[actual - 1]);
 
   const texto = pantalla === 'fin' && faltan.length ? FIN_INCOMPLETO : TEXTOS[pantalla];
   const paso = modo === 'paso' ? (pantalla as PasoConfiguracion) : null;
@@ -408,7 +416,7 @@ export function AsistenteConfiguracion({ estado, contenido, listos: listosServid
         {/* En el celular la lista no entra al costado: una barra por paso. */}
         {modo === 'paso' && (
           <div className="relative z-10 flex gap-1 px-4 pt-4 sm:px-8 lg:hidden" aria-hidden>
-            {PASOS_CONFIGURACION.map((p, i) => {
+            {pasos.map((p, i) => {
               const omitido = omitidos.includes(p) && !hechos.includes(p) && i !== actual;
               return (
                 <span key={p} className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
@@ -444,7 +452,7 @@ export function AsistenteConfiguracion({ estado, contenido, listos: listosServid
             <motion.p layout="position" className="px-3 pt-1 text-[11px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
               {modo === 'inicio' ? `${TOTAL} pasos · ${OBLIGATORIOS.length} obligatorios` : modo === 'fin' ? 'Resumen' : 'Tu recorrido'}
             </motion.p>
-            <ListaPasos modo={modo} pantalla={pantalla} hechos={hechos} omitidos={omitidos} alcanzable={alcanzable} onIr={saltar} quieto={quieto} />
+            <ListaPasos pasos={pasos} modo={modo} pantalla={pantalla} hechos={hechos} omitidos={omitidos} alcanzable={alcanzable} onIr={saltar} quieto={quieto} />
             {modo === 'paso' && (
               <p className="mt-auto px-3 text-xs leading-relaxed text-muted-foreground">Se guarda a medida que avanzás. Lo opcional lo podés hacer después desde Configuración.</p>
             )}

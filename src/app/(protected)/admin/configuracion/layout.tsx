@@ -13,8 +13,10 @@ import { Subpaginas } from '@/components/navegation/subpaginas';
 export default async function ConfiguracionLayout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
   if (!['ADMIN', 'SUPER_ADMIN'].includes(user?.role ?? '')) redirect('/tickets');
-  const gratuita = (await modalidadActual()) === 'GRATUITO';
-  const paginas = seccionesAdmin(!gratuita, user?.role === 'SUPER_ADMIN').find((s) => s.url === '/admin/configuracion')?.items;
+  const modalidad = await modalidadActual();
+  // Sin tarifas que mencionar: gratuita, o solo de cocheras mensuales (sin tarifas por hora).
+  const gratuita = modalidad !== 'CON_COBRO';
+  const paginas = seccionesAdmin(modalidad !== 'GRATUITO', user?.role === 'SUPER_ADMIN', false, modalidad !== 'SOLO_INQUILINOS').find((s) => s.url === '/admin/configuracion')?.items;
   return (
     <div className="container mx-auto max-w-4xl space-y-6 px-4 py-6">
       <PageHeader

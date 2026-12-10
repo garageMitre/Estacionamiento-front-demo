@@ -88,7 +88,7 @@ import { ActividadDeEmpresa, cuandoFue, describirActividad } from "./actividad-e
 import { PlanDeEmpresa } from "./plan-empresa";
 import { PatentesPlayas } from "./patentes-playas";
 import { CambioModalidad, ModalidadPlayaDialog } from "./modalidad-playa-dialog";
-import { esGratuita, NOMBRE_MODALIDAD } from "@/lib/modalidad";
+import { esGratuita, esSoloInquilinos, NOMBRE_MODALIDAD, normalizarModalidad } from "@/lib/modalidad";
 import { Segmento } from "@/components/ui/segmento";
 import { EstadoCuentaPill, MEDIOS_PAGO, cuentaDebe, diaAR, hoyAR, sufijoPeriodo, textoVencimiento } from "@/components/plataforma/cuenta";
 import {
@@ -1153,12 +1153,14 @@ export function EmpresaDetalle({ empresaId }: { empresaId: string }) {
                         <button
                           type="button"
                           onClick={() => setCambioModalidad({ playaId: p.id, nombre: p.nombre })}
-                          title="Con cobro o gratuita. Revisa los pendientes antes de cambiar."
+                          title="Con cobro, gratuita o solo cocheras mensuales. Revisa los pendientes antes de cambiar."
                           className={`inline-flex min-h-9 items-center rounded-full border px-3 text-[12px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow ${
-                            esGratuita(p.modalidad) ? "border-sky-400/40 bg-sky-400/10 text-sky-300 hover:bg-sky-400/15" : "border-[#3A342B] text-[#D9D1C3] hover:border-gm-yellow/40"
+                            esGratuita(p.modalidad) ? "border-sky-400/40 bg-sky-400/10 text-sky-300 hover:bg-sky-400/15"
+                              : esSoloInquilinos(p.modalidad) ? "border-gm-yellow/40 bg-gm-yellow/10 text-gm-yellow hover:bg-gm-yellow/15"
+                              : "border-[#3A342B] text-[#D9D1C3] hover:border-gm-yellow/40"
                           }`}
                         >
-                          {NOMBRE_MODALIDAD[esGratuita(p.modalidad) ? "GRATUITO" : "CON_COBRO"]}
+                          {NOMBRE_MODALIDAD[normalizarModalidad(p.modalidad)]}
                         </button>
                       </span>
                       <span role="cell">
@@ -1471,7 +1473,9 @@ export function EmpresaDetalle({ empresaId }: { empresaId: string }) {
           setEmpresa((e) => (e ? { ...e, playas: e.playas.map((p) => (p.id === id ? { ...p, modalidad } : p)) } : e));
           toast.success(modalidad === "GRATUITO"
             ? "La playa pasó a modalidad gratuita. Sus pantallas abiertas se actualizan solas."
-            : "La playa vuelve a operar con cobro. Sus pantallas abiertas se actualizan solas.");
+            : modalidad === "SOLO_INQUILINOS"
+              ? "La playa pasó a solo cocheras mensuales. Sus pantallas abiertas se actualizan solas."
+              : "La playa vuelve a operar con cobro. Sus pantallas abiertas se actualizan solas.");
           void refrescar();
         }}
       />

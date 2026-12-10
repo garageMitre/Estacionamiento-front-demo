@@ -12,7 +12,7 @@ import { getDeudoresAction } from '@/actions/cuentas/cuentas.action';
 import { HourlyActivityAreaChart } from './components/hourly-activity-area-chart';
 import { PageHeader } from '@/components/page-header';
 import { PageTour } from '@/components/page-tour';
-import { modalidadActual } from '@/lib/modalidad.server';
+import { exigirTickets, modalidadActual } from '@/lib/modalidad.server';
 import type { CompararPanel, VerPanel } from '@/types/panel.type';
 import { PanelCliente } from './panel/panel-cliente';
 
@@ -32,6 +32,9 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<{ desde?: string; hasta?: string; comparar?: string; ver?: string; hourlyDate?: string }>;
 }) {
+  // El panel se arma con estadías (lo cobrado, autos adentro, el calendario): una playa solo de
+  // cocheras mensuales no lo tiene.
+  await exigirTickets();
   const params = await searchParams;
   const argentinaNow = dayjs().tz('America/Argentina/Buenos_Aires');
 

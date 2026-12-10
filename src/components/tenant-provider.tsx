@@ -13,7 +13,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { esGratuita, type Modalidad } from "@/lib/modalidad";
+import { normalizarModalidad, type Modalidad } from "@/lib/modalidad";
 import { useTenantEvent } from "@/hooks/use-tenant-event";
 const TenantContext = createContext<{
   playaId: string;
@@ -26,7 +26,10 @@ const TenantContext = createContext<{
   // Modalidad de la playa (la define el super admin). Gratuita: sin tarifas, cobros ni caja.
   modalidad: Modalidad;
   cobroHabilitado: boolean;
-}>({ playaId: "", context: { empresa: null, playas: [] }, shiftsEnabled: false, inquilinosEnabled: false, reconocimientoPatentes: false, modalidad: "CON_COBRO", cobroHabilitado: true });
+  // Entradas, salidas, tarifas por hora y Día/Sem/Mes. No los tiene una playa solo de cocheras
+  // mensuales.
+  ticketsHabilitados: boolean;
+}>({ playaId: "", context: { empresa: null, playas: [] }, shiftsEnabled: false, inquilinosEnabled: false, reconocimientoPatentes: false, modalidad: "CON_COBRO", cobroHabilitado: true, ticketsHabilitados: true });
 export const useTenant = () => useContext(TenantContext);
 // El super admin cambió la modalidad con la pantalla abierta: se recarga entera, como al cambiar de
 // playa, para no seguir mostrando cobros (o esconderlos) con la configuración anterior.
@@ -48,14 +51,17 @@ export function TenantProvider({
   shiftsEnabled?: boolean;
 }) {
   const playa = context.playas.find((p) => p.id === playaId);
-  const modalidad: Modalidad = esGratuita(playa?.modalidad) ? "GRATUITO" : "CON_COBRO";
-  const cobroHabilitado = modalidad === "CON_COBRO";
+  const modalidad = normalizarModalidad(playa?.modalidad);
+  const cobroHabilitado = modalidad !== "GRATUITO";
+  const ticketsHabilitados = modalidad !== "SOLO_INQUILINOS";
   // Turnos de caja e inquilinos son dinero: en una playa gratuita no existen, aunque su
-  // configuración quede guardada para cuando vuelva a cobrar.
-  const inquilinosEnabled = cobroHabilitado && !!playa?.modulos?.inquilinos;
-  const reconocimientoPatentes = !!playa?.reconocimientoPatentes;
+  // configuración quede guardada para cuando vuelva a cobrar. Solo de cocheras mensuales, en
+  // cambio, es lo único que usa (el backend no deja pasar a esa modalidad sin Inquilinos).
+  const inquilinosEnabled = cobroHabilitado && (!!playa?.modulos?.inquilinos || !ticketsHabilitados);
+  // El escáner de patentes es para entradas y salidas.
+  const reconocimientoPatentes = ticketsHabilitados && !!playa?.reconocimientoPatentes;
   return (
-    <TenantContext.Provider value={{ context, playaId, shiftsEnabled: cobroHabilitado && shiftsEnabled, inquilinosEnabled, reconocimientoPatentes, modalidad, cobroHabilitado }}>
+    <TenantContext.Provider value={{ context, playaId, shiftsEnabled: cobroHabilitado && shiftsEnabled, inquilinosEnabled, reconocimientoPatentes, modalidad, cobroHabilitado, ticketsHabilitados }}>
       {playaId && <RecargarAlCambiarModalidad modalidad={modalidad} />}
       {children}
     </TenantContext.Provider>

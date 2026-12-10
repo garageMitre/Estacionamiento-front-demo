@@ -102,7 +102,7 @@ const resumenOrigenes = (lista: Note[]) => {
 
 export function AvisosBody({ inicial }: { inicial: ListaAvisos | null }) {
   const { data: session } = useSession();
-  const { cobroHabilitado } = useTenant();
+  const { cobroHabilitado, ticketsHabilitados = true } = useTenant();
   const yo = session?.user?.id;
   const esAdmin = session?.user?.role === 'ADMIN' || session?.user?.role === 'SUPER_ADMIN';
   const [filtros, setFiltros] = useState(SIN_FILTROS);
@@ -207,7 +207,10 @@ export function AvisosBody({ inicial }: { inicial: ListaAvisos | null }) {
     if (ultimo?.clave === clave) ultimo.avisos.push(n);
     else grupos.push({ clave, titulo: clave === 'pendientes' ? 'Para revisar' : tituloDia(clave), avisos: [n] });
   }
-  const origenes = (Object.keys(ORIGENES) as (keyof typeof ORIGENES)[]).filter((o) => cobroHabilitado || o === 'EQUIPO' || o === 'VEHICULOS');
+  // Gratuita: sin caja ni clientes. Solo cocheras mensuales: sin avisos de vehículos.
+  const origenes = (Object.keys(ORIGENES) as (keyof typeof ORIGENES)[])
+    .filter((o) => cobroHabilitado || o === 'EQUIPO' || o === 'VEHICULOS')
+    .filter((o) => ticketsHabilitados || o !== 'VEHICULOS');
   const autor = (n: Note) => n.user?.id && n.user.id === yo ? 'Vos'
     : [n.user?.firstName, n.user?.lastName].filter(Boolean).join(' ') || (n.sourceKey ? 'Autor no registrado' : 'Equipo');
 

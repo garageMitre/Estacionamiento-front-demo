@@ -8,7 +8,7 @@ import { seccionesAdmin } from '@/components/navegation/secciones-admin';
 // lateral.
 export default async function ConfigurationPage() {
   const user = await currentUser();
-  const cobro = (await modalidadActual()) !== 'GRATUITO';
-  const configuracion = seccionesAdmin(cobro, user?.role === 'SUPER_ADMIN').find((s) => s.url === '/admin/configuracion');
+  const modalidad = await modalidadActual();
+  const configuracion = seccionesAdmin(modalidad !== 'GRATUITO', user?.role === 'SUPER_ADMIN', false, modalidad !== 'SOLO_INQUILINOS').find((s) => s.url === '/admin/configuracion');
   redirect(configuracion?.items?.[0]?.url ?? '/admin/configuracion/vehiculos');
 }
