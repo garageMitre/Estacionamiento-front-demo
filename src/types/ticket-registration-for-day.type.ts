@@ -15,6 +15,9 @@ export type TicketRegistrationForDay = {
     days: number;
     months: number;
     dateNow: Date | null;
+    // Desde cuándo está, si se corrigió o salió de una estadía por hora (null = desde createdAt).
+    desde?: string | null;
+    createdAt?: string;
     ticketTimeType: TicketTimeType;
     vehicleType: TicketType;
     firstNameCustomer: string;

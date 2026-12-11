@@ -6,6 +6,7 @@ import { updateTicketRegistrationForDayStatusAction as updateStatus } from '@/ac
 import { crearCobroMercadoPagoAction as crearQr } from '@/actions/mercadopago/mercadopago.action';
 import { cobroAliasDeEstadiaAction, disponibilidadAliasAction, iniciarCobroAliasAction } from '@/actions/mercadopago/verificacion-alias.action';
 import type { TicketRegistrationForDay } from '@/types/ticket-registration-for-day.type';
+import { corregirPaseAction, eliminarPaseAction } from '@/actions/tickets/corregir-pase.action';
 import type { CobroAlias } from '@/types/verificacion-alias.type';
 import type { CobroMercadoPago } from '@/types/mercadopago.type';
 
@@ -23,6 +24,15 @@ jest.mock('./cobro-qr-mercadopago', () => ({
   PagoQrRecibido: ({ onCerrar }: { onCerrar: () => void }) => <button onClick={onCerrar}>QR recibido: listo</button>,
 }));
 jest.mock('./cobro-alias', () => ({ soltarCobroAlias: jest.fn(), CobroAliasPanel: () => <p>Esperando transferencia</p>, PagoRecibido: ({ onCerrar }: { onCerrar: () => void }) => <button onClick={onCerrar}>Pago recibido: listo</button> }));
+const mockRol = { actual: 'USER' };
+jest.mock('@/hooks/auth/use-current-role', () => ({ useCurrentRole: () => mockRol.actual }));
+jest.mock('@/actions/tickets/corregir-pase.action', () => ({ corregirPaseAction: jest.fn(), eliminarPaseAction: jest.fn() }));
+// CorregirPase usa el formato de hora de «¿Entró antes?».
+jest.mock('@/actions/tickets/corregir-entrada.action', () => ({ corregirEntradaAction: jest.fn() }));
+jest.mock('@/actions/tickets/vehicle-types.action', () => {
+  const getVehicleTypesAction = jest.fn().mockResolvedValue([{ code: 'AUTO', name: 'Auto', enabled: true }, { code: 'CAMIONETA', name: 'Camioneta', enabled: true }]);
+  return { getVehicleTypesAction, cargarTiposDeVehiculoAction: () => getVehicleTypesAction().then((tipos: unknown) => ({ tipos })) };
+});
 
 const registration: TicketRegistrationForDay = {
   id: 'abono', description: 'Estadía semanal', price: 18000, vehiclePlateCustomer: 'AB123CD',
@@ -32,6 +42,7 @@ const registration: TicketRegistrationForDay = {
 };
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRol.actual = 'USER';
   jest.mocked(disponibilidadAliasAction).mockResolvedValue({ datos: { disponible: true, alias: 'alias.test' } });
   jest.mocked(cobroAliasDeEstadiaAction).mockResolvedValue({ datos: null });
   jest.mocked(updateStatus).mockResolvedValue({} as Awaited<ReturnType<typeof updateStatus>>);
@@ -114,4 +125,45 @@ test('cerrar con la X mientras espera la transferencia la suelta: no queda busca
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
   expect(soltarCobroAlias).toHaveBeenCalledWith(cobro, expect.any(Function));
   expect(close).toHaveBeenCalledWith(false);
+});
+
+test('muestra desde cuándo está con la hora en que se cargó y vence a la misma hora', async () => {
+  render(<ActiveDayTicketDialog registration={{ ...registration, paid: true, createdAt: '2026-10-08T17:35:00.000Z' }} open onOpenChange={jest.fn()} />);
+  expect(screen.getByText(/08\/10 · 14:35/)).toBeInTheDocument();
+  expect(screen.getByText('15/10/2026')).toBeInTheDocument();
+});
+test('Corregir pone desde cuándo está (ayer) y se ve enseguida, con la carga original', async () => {
+  const ayer = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const cargada = new Date().toISOString();
+  jest.mocked(corregirPaseAction).mockImplementation(async (_id, cambios) => ({ pase: { ...registration, createdAt: cargada, desde: cambios.desde ?? null } }));
+  render(<ActiveDayTicketDialog registration={{ ...registration, createdAt: cargada }} open onOpenChange={jest.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Corregir patente, tipo o desde cuándo está/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Ayer/ }));
+  fireEvent.change(screen.getByLabelText('Hora en que entró'), { target: { value: '0930' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Guardar/ }));
+  await waitFor(() => expect(corregirPaseAction).toHaveBeenCalled());
+  const enviado = jest.mocked(corregirPaseAction).mock.calls[0][1];
+  expect(Object.keys(enviado)).toEqual(['desde']);
+  const desde = new Date(enviado.desde!);
+  expect(new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }).format(desde)).toBe('09:30');
+  expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(desde)).toBe(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(ayer));
+  expect(await screen.findByText(/Se cargó el/)).toBeInTheDocument();
+});
+test('Corregir no deja poner un inicio posterior a la carga ni cambiar el tipo de una cobrada', async () => {
+  const cargada = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  render(<ActiveDayTicketDialog registration={{ ...registration, paid: true, createdAt: cargada }} open onOpenChange={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: /Corregir patente, tipo o desde cuándo está/ }));
+  expect(screen.getByText(/Ya está cobrada: el tipo cambia el precio/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Hoy/ }));
+  fireEvent.change(screen.getByLabelText('Hora en que entró'), { target: { value: '2359' } });
+  expect(screen.getByRole('button', { name: /Guardar/ })).toBeDisabled();
+  expect(screen.getByText('Tiene que ser antes de que se cargara')).toBeInTheDocument();
+});
+test('borrar un pase sin cobrar es solo de administración', async () => {
+  await abrir();
+  expect(screen.queryByText(/Mantené para borrar/)).not.toBeInTheDocument();
+  mockRol.actual = 'ADMIN';
+  jest.mocked(eliminarPaseAction).mockResolvedValue({ ok: true });
+  render(<ActiveDayTicketDialog registration={{ ...registration, id: 'otro' }} open onOpenChange={jest.fn()} />);
+  expect(await screen.findAllByText(/Mantené para borrar/)).not.toHaveLength(0);
 });

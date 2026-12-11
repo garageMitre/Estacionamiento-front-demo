@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { ParkingReceiptDelivery } from '@/components/parking-receipt-delivery';
 import { useRouter } from 'next/navigation';
 import { useMediaQuery } from '@/hooks/use-media-query';
-import { Landmark, ReceiptText } from 'lucide-react';
+import { Check, Landmark, ReceiptText, Trash2 } from 'lucide-react';
 import {
   ActionDialog,
   ActionDialogBody,
@@ -29,6 +29,11 @@ import { cobroAliasDeEstadiaAction, disponibilidadAliasAction, iniciarCobroAlias
 import { crearCobroMercadoPagoAction } from '@/actions/mercadopago/mercadopago.action';
 import { EfectivoRecibido, faltaDelEfectivo } from './efectivo-recibido';
 import { publicarUltimoCobro } from '@/lib/ultimo-cobro';
+import { BotonMantener } from '@/components/ui/boton-mantener';
+import { useCurrentRole } from '@/hooks/auth/use-current-role';
+import { eliminarPaseAction } from '@/actions/tickets/corregir-pase.action';
+import { horaInicioEstadiaLarga, inicioEstadiaLarga, vencimientoEstadiaLarga } from '@/utils/estadia-larga';
+import { CorregirPase } from './corregir-pase';
 
 
 const ars = (n: number) =>
@@ -48,37 +53,16 @@ const ticketTimeTypeLabel: Record<string, string> = {
   MES_Y_DIA: 'Mes/es y día/s',
 };
 
+const TZ = 'America/Argentina/Buenos_Aires';
+// «YYYY-MM-DD» y «HH:mm» de un momento, en Argentina.
+const fechaAR = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const horaAR = (d: Date) => new Intl.DateTimeFormat('es-AR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+
 function formatDate(date: string | Date | null) {
   if (!date) return '—';
   const value = typeof date === 'string' ? date : date.toISOString().slice(0, 10);
   const [year, month, day] = value.slice(0, 10).split('-');
   return `${day}/${month}/${year}`;
-}
-
-// Fecha estimada de vencimiento: fecha de alta + la duración comprada. Cada tipo usa SOLO los
-// campos que le corresponden — mezclar semanas/días de un tipo que no los usa (quedan pegados
-// en el form como valor por defecto) da una fecha incorrecta.
-function estimatedDueDate(registration: TicketRegistrationForDay) {
-  if (!registration.dateNow) return null;
-  const start = new Date(registration.dateNow);
-  const t = registration.ticketTimeType;
-
-  if (t === 'MES' || t === 'MES_Y_DIA') {
-    start.setMonth(start.getMonth() + (registration.months ?? 0));
-    if (t === 'MES_Y_DIA') {
-      start.setDate(start.getDate() + (registration.days ?? 0));
-    }
-    return start;
-  }
-
-  const totalDays =
-    t === 'SEMANA'
-      ? (registration.weeks ?? 0) * 7
-      : t === 'SEMANA_Y_DIA'
-        ? (registration.weeks ?? 0) * 7 + (registration.days ?? 0)
-        : registration.days ?? 0; // DIA
-  start.setDate(start.getDate() + totalDays);
-  return start;
 }
 
 interface ActiveDayTicketDialogProps {
@@ -88,7 +72,15 @@ interface ActiveDayTicketDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function ActiveDayTicketDialog({ registration, open, onOpenChange, deliveryEnabled = false }: ActiveDayTicketDialogProps) {
+export function ActiveDayTicketDialog({ registration: registrationProp, open, onOpenChange, deliveryEnabled = false }: ActiveDayTicketDialogProps) {
+  // Lo corregido desde «Corregir» se ve enseguida, sin esperar que la lista se actualice. Solo los
+  // datos que se corrigen: lo cobrado y la salida siguen viniendo de la lista.
+  const [corregido, setCorregido] = useState<TicketRegistrationForDay | null>(null);
+  const registration = corregido && registrationProp && corregido.id === registrationProp.id
+    ? { ...registrationProp, vehiclePlateCustomer: corregido.vehiclePlateCustomer, vehicleType: corregido.vehicleType, price: corregido.price, description: corregido.description, desde: corregido.desde }
+    : registrationProp;
+  const rol = useCurrentRole()?.toUpperCase();
+  const esAdmin = rol === 'ADMIN' || rol === 'SUPER_ADMIN';
   const [isPending, startTransition] = useTransition();
   const [medio, setMedio] = useState<MedioCobro | null>(null);
   // Con efectivo, «Calcular vuelto» (opcional): con cuánto paga. Si se indica, el servidor lo guarda
@@ -106,6 +98,7 @@ export function ActiveDayTicketDialog({ registration, open, onOpenChange, delive
 
   useEffect(() => {
     let vigente = true;
+    if (!open) setCorregido(null);
     setMedio(null); setRecibido(null); setAlias(null); setCobroQr(null); setCobroAlias(null); setPagoConSalida(null);
     if (open && registration && !registration.paid && !registration.retired) {
       void disponibilidadAliasAction().then(r => { if (vigente) setAlias(r.datos ?? null); });
@@ -140,7 +133,18 @@ export function ActiveDayTicketDialog({ registration, open, onOpenChange, delive
     else setCobroQr(cobro);
   };
 
-  const dueDate = registration ? estimatedDueDate(registration) : null;
+  const dueDate = registration ? vencimientoEstadiaLarga(registration) : null;
+  const inicio = registration ? inicioEstadiaLarga(registration) : null;
+  const horaInicio = registration ? horaInicioEstadiaLarga(registration) : null;
+  // Un pase cargado por error: lo borra administración, solo sin cobrar (como una estadía por hora).
+  const eliminar = async () => {
+    if (!registration) return;
+    const r = await eliminarPaseAction(registration.id);
+    if (r.error) { toast.error(r.error); return; }
+    toast.success('Estadía eliminada');
+    onOpenChange(false);
+    router.refresh();
+  };
   const overdueDays = dueDate
     ? Math.floor((new Date().setHours(0, 0, 0, 0) - dueDate.getTime()) / (1000 * 60 * 60 * 24))
     : 0;
@@ -215,7 +219,22 @@ export function ActiveDayTicketDialog({ registration, open, onOpenChange, delive
                 <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">{pagado ? 'Importe de la estadía' : 'Falta cobrar'}</p>
                 <p className="gm-mono mt-1 text-[38px] font-bold leading-none tracking-tight short:text-[32px]">{ars(registration.price)}</p>
                 <p className="mt-2 text-[13px] text-muted-foreground">{duration} · {registration.vehicleType === 'CAMIONETA' ? 'Camioneta' : 'Automóvil'}</p>
+                {inicio && <p className="mt-1 text-[13px] text-muted-foreground">Desde <span className="gm-mono font-semibold text-foreground">{formatDate(fechaAR(inicio)).slice(0, 5)} · {horaInicio}</span></p>}
                 {registration.paid && registration.paymentMetodo && <p className="mt-1 text-xs text-muted-foreground">Pagó con {metodoLabel[registration.paymentMetodo]}</p>}
+                {!registration.retired && !esperando && !pagoConSalida && (
+                  <div className="mt-1 flex flex-wrap items-center justify-end gap-x-1 [&:has(>[data-abierto])>:not([data-abierto])]:hidden">
+                    <CorregirPase key={registration.id} pase={registration} onCorregido={(p) => { setCorregido(p); toast.success('Estadía corregida'); router.refresh(); }} />
+                    {esAdmin && !registration.paid && (
+                      <span title="Mantené apretado para eliminar la estadía" className="inline-flex shrink-0">
+                        <BotonMantener size="sm" holdTime={1200} icono={<Trash2 className="size-3.5" aria-hidden />}
+                          hecho={<span className="inline-flex items-center gap-1.5"><Check className="size-3.5" aria-hidden />Borrada</span>}
+                          onHold={() => void eliminar()} className="text-[13px]">
+                          Mantené para borrar<span className="sr-only"> la estadía de {registration.vehiclePlateCustomer || 'este vehículo'}</span>
+                        </BotonMantener>
+                      </span>
+                    )}
+                  </div>
+                )}
               </section>
 
               <div className="flex min-w-0 flex-col gap-4 short:gap-3">
@@ -231,9 +250,10 @@ export function ActiveDayTicketDialog({ registration, open, onOpenChange, delive
                   <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">Cliente</p>
                   <p className="mt-1 text-[14px] font-medium">{[registration.firstNameCustomer, registration.lastNameCustomer].filter(Boolean).join(' ') || 'Sin nombre cargado'}</p>
                   <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 text-xs">
-                    <div className="min-w-0"><dt className="text-muted-foreground">Desde</dt><dd className="gm-mono mt-1 text-[14px] font-semibold">{formatDate(registration.dateNow)}</dd></div>
-                    <div className="min-w-0"><dt className="text-muted-foreground">Vence (estimado)</dt><dd className={`gm-mono mt-1 text-[14px] font-semibold ${isOverdue ? 'text-destructive' : 'text-foreground'}`}>{formatDate(dueDate)}</dd></div>
+                    <div className="min-w-0"><dt className="text-muted-foreground">Desde</dt><dd className="gm-mono mt-1 text-[14px] font-semibold">{formatDate(inicio ? fechaAR(inicio) : registration.dateNow)}{horaInicio && <span className="text-muted-foreground"> · {horaInicio}</span>}</dd></div>
+                    <div className="min-w-0"><dt className="text-muted-foreground">Vence (estimado)</dt><dd className={`gm-mono mt-1 text-[14px] font-semibold ${isOverdue ? 'text-destructive' : 'text-foreground'}`}>{formatDate(dueDate)}{dueDate && horaInicio && <span className={isOverdue ? '' : 'text-muted-foreground'}> · {horaInicio}</span>}</dd></div>
                   </dl>
+                  {registration.createdAt && registration.desde && <p className="mt-2 text-[12px] text-muted-foreground">Se cargó el {formatDate(fechaAR(new Date(registration.createdAt)))} a las {horaAR(new Date(registration.createdAt))}{registration.entryOperatorName ? ` · ${registration.entryOperatorName}` : ''}</p>}
                   {isOverdue && <p className="mt-3 rounded-xl border border-destructive/25 bg-destructive/10 p-2.5 text-xs leading-relaxed text-destructive">Venció hace {overdueDays} día{overdueDays > 1 ? 's' : ''}. No se agrega recargo automático. Cualquier adicional se acuerda y registra aparte.</p>}
                   {registration.description && <details className="mt-3 text-xs text-muted-foreground"><summary className="cursor-pointer py-1 hover:text-foreground">Detalle del ticket</summary><p className="mt-1 break-words leading-relaxed">{registration.description}</p></details>}
                 </section>

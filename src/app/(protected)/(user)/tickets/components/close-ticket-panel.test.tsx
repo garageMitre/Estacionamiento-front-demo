@@ -41,6 +41,8 @@ jest.mock('@/actions/mercadopago/verificacion-alias.action', () => ({ disponibil
 jest.mock('./cobro-qr-mercadopago', () => ({ CobroQrMercadoPago: () => null }));
 jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => null, soltarCobroAlias: jest.fn() }));
 jest.mock('./eliminar-estadia', () => ({ EliminarEstadia: () => null }));
+jest.mock('@/actions/tickets/corregir-pase.action', () => ({ pasarAPaseAction: jest.fn() }));
+jest.mock('@/actions/tickets/precios-pases.action', () => ({ preciosPasesAction: jest.fn().mockResolvedValue([]) }));
 jest.mock('./plate-camera-scan-button', () => ({ PlateCameraScanButton: ({ onRecognized }: { onRecognized: (plate: string) => void }) => <button type="button" onClick={() => onRecognized('SO128AA')}>Escanear patente</button> }));
 jest.mock('@/lib/toast', () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
 const summary = (price = 1000, collected = 0) => ({ registration: { id: 'reg', vehicleType: 'AUTO', entryMode: 'PLATE', licensePlateOriginal: 'AB123CD', entryDay: '2026-10-10', entryTime: '10:00:00' }, elapsedMinutes: 30, previewBracket: { price }, saldoACobrar: price - collected, cambioARetornar: 0, totalCollectedSoFar: collected, pricingDayTypeBasis: 'ENTRY' } as CloseSummary);

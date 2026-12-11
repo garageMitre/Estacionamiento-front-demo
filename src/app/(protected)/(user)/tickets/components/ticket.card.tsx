@@ -905,6 +905,12 @@ export default function CardTicket({
         onSuccess={() => router.refresh()}
         onSalidaRegistrada={(id) => setRegistrations((prev) => marcarSalidaLocal(prev, id))}
         onSalidaSinEntrada={(plate, parecida, escaneada) => { setClosePanelOpen(false); setClosePanelTargetId(null); setParecidaSinEntrada(parecida ?? null); setOrigenSinEntrada(escaneada ? 'ESCANER' : 'MANUAL'); setSalidaSinEntrada(plate); }}
+        // «Era por día»: la estadía por hora sale de la lista y se abre el pase nuevo para cobrarlo.
+        onPasadaAPase={cobroHabilitado ? (pase) => {
+          setClosePanelTargetId(null);
+          setScannedDayRegistration(pase);
+          setOpenDayRegistrationId(pase.id);
+        } : undefined}
       />
 
       <SeFueAntes

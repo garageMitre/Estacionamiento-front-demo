@@ -876,6 +876,43 @@ export async function eliminarEstadia(id: string): Promise<{ ok?: true; error?: 
   return { ok: true };
 }
 
+// Un pase por día, semana o mes que sigue adentro: la patente, el tipo (solo sin cobrar; cambia el
+// precio) o desde cuándo está (`desde`, ISO: solo hacia atrás de cuando se cargó, hasta 7 días).
+export async function corregirPase(id: string, cambios: { licensePlate?: string; vehicleType?: string; desde?: string }): Promise<{ pase?: TicketRegistrationForDay; error?: string; code?: string }> {
+  const response = await fetch(`${BASE_URL}/tickets/registrationForDays/${id}/datos`, {
+    method: 'PATCH', headers: await getAuthHeaders(), body: JSON.stringify(cambios),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) return { code: data?.code, error: Array.isArray(data?.message) ? data.message.join('. ') : data?.message || 'No se pudo corregir la estadía.' };
+  revalidateTag(getCacheTag('registrationForDays', 'all'));
+  return { pase: data.pase as TicketRegistrationForDay };
+}
+
+// Una estadía por hora que era por día, semana o mes: queda como pase sin cobrar desde que entró
+// y la estadía por hora se quita (solo sin cobros ni anticipos).
+export type PaseElegido = { ticketTimeType: TicketRegistrationForDay['ticketTimeType']; days?: number; weeks?: number; months?: number };
+export async function pasarAPase(id: string, pase: PaseElegido): Promise<{ pase?: TicketRegistrationForDay; error?: string; code?: string }> {
+  const response = await fetch(`${BASE_URL}/tickets/registrations/${id}/pase`, {
+    method: 'POST', headers: await getAuthHeaders(), body: JSON.stringify(pase),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) return { code: data?.code, error: Array.isArray(data?.message) ? data.message.join('. ') : data?.message || 'No se pudo pasar a estadía por día.' };
+  revalidateTag(getCacheTag('tickets', 'all'));
+  revalidateTag(getCacheTag('registrationForDays', 'all'));
+  return { pase: data.pase as TicketRegistrationForDay };
+}
+
+// Un pase cargado por error (solo el administrador; la pantalla lo ofrece sin cobrar).
+export async function eliminarPase(id: string): Promise<{ ok?: true; error?: string }> {
+  const response = await fetch(`${BASE_URL}/tickets/registrationForDays/${id}`, {
+    method: 'DELETE', headers: await getAuthHeaders(),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) return { error: Array.isArray(data?.message) ? data.message.join('. ') : data?.message || 'No se pudo eliminar la estadía.' };
+  revalidateTag(getCacheTag('registrationForDays', 'all'));
+  return { ok: true };
+}
+
 export async function discountRegistration(id: string, payload: DiscountRegistrationPayload): Promise<{ summary?: CloseSummary; error?: string }> {
   const response = await fetch(`${BASE_URL}/tickets/registrations/${id}/discount`, {
     method: 'POST', headers: await getAuthHeaders(), body: JSON.stringify(payload),

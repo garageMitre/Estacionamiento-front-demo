@@ -53,6 +53,8 @@ import { pagoParcialEfectivoAction } from '@/actions/tickets/pago-parcial.action
 import { EditarDatosEstadia } from './editar-datos-estadia';
 import { sanitizePlateInput } from '@/utils/plate.utils';
 import { EliminarEstadia } from './eliminar-estadia';
+import { PasarAPase } from './pasar-a-pase';
+import type { TicketRegistrationForDay } from '@/types/ticket-registration-for-day.type';
 import { PlateCameraScanButton } from './plate-camera-scan-button';
 import { estadiasLargas, useConfirmadas } from './estadias-largas';
 import { SeFueAntes } from './se-fue-antes';
@@ -140,9 +142,12 @@ function ResumenEstadia({
   onCorregido,
   onEliminada,
   onSeFueAntes,
+  onPasadaAPase,
   patentePropuesta,
 }: {
   summary: CloseSummary;
+  // «Era por día»: pasó a Día/Sem/Mes (mismas condiciones que eliminar: sin un cobro en curso).
+  onPasadaAPase?: (pase: TicketRegistrationForDay) => void;
   // Se eligió una patente parecida: «Corregir» abre con la que se escribió.
   patentePropuesta?: string | null;
   // Solo cuando se puede corregir la entrada (no mientras se espera un QR o una transferencia).
@@ -200,6 +205,7 @@ function ResumenEstadia({
               </span>
             </button>
           )}
+          {onPasadaAPase && <PasarAPase summary={summary} onPasada={onPasadaAPase} />}
           {onEliminada && <EliminarEstadia summary={summary} onEliminada={onEliminada} />}
         </div>
         <div className="my-3 h-px bg-border short:my-2.5" />
@@ -328,9 +334,13 @@ export function CloseTicketPanel({
   barcodeTicketsEnabled = true,
   onAdvance,
   onSalidaSinEntrada,
+  onPasadaAPase,
   origen,
 }: {
   open: boolean;
+  // «Era por día»: la estadía por hora pasó a Día/Sem/Mes; el que usa el panel abre el pase para
+  // cobrarlo. Sin esto no se ofrece.
+  onPasadaAPase?: (pase: TicketRegistrationForDay) => void;
   // La salida de esa estadía quedó registrada (este cobro, uno cuya respuesta se perdió u otro
   // equipo): la lista la saca enseguida, sin esperar la actualización ni el aviso en vivo.
   onSalidaRegistrada?: (registrationId: string) => void;
@@ -1067,6 +1077,12 @@ export function CloseTicketPanel({
                     onSuccess?.();
                   } : undefined}
                   onSeFueAntes={enEspera || pagoConSalida || bloqueadoSinTurno ? undefined : () => setSeFueAntesAbierto(true)}
+                  onPasadaAPase={onPasadaAPase && !enEspera && !pagoConSalida && !paymentMethod && !showDiscount ? (pase) => {
+                    toast.success('Quedó como estadía por día, semana o mes: cobrala desde acá.');
+                    onOpenChange(false);
+                    onSuccess?.();
+                    onPasadaAPase(pase);
+                  } : undefined}
                 />
                 {verCalculo && <Calculo summary={summary} />}
               </div>

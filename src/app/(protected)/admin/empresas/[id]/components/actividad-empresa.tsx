@@ -184,6 +184,35 @@ const ACCIONES: Record<
     Icono: Pencil,
     detalle: (d) => [d.patenteAnterior && d.patente && d.patenteAnterior !== d.patente ? `patente ${d.patenteAnterior} → ${d.patente}` : d.patente, d.tipoAnterior && d.tipo && d.tipoAnterior !== d.tipo ? `tipo ${d.tipoAnterior} → ${d.tipo}` : null].filter(Boolean).join(" · "),
   },
+  PASE_CORREGIDO: {
+    texto: "Corrigió una estadía por día, semana o mes",
+    categoria: "tarifas",
+    Icono: Pencil,
+    detalle: (d) => {
+      const pesos = (valor: unknown) => (typeof valor === "number" ? `$ ${valor.toLocaleString("es-AR")}` : "?");
+      return [
+        d.patenteAnterior && d.patente && d.patenteAnterior !== d.patente ? `patente ${d.patenteAnterior} → ${d.patente}` : d.patente,
+        d.tipoAnterior && d.tipo && d.tipoAnterior !== d.tipo ? `tipo ${d.tipoAnterior} → ${d.tipo} (${pesos(d.importeAnterior)} → ${pesos(d.importe)})` : null,
+        d.desdeAnterior && d.desde && d.desdeAnterior !== d.desde ? `desde ${d.desde} (figuraba ${d.desdeAnterior})` : null,
+      ].filter(Boolean).join(" · ");
+    },
+  },
+  ESTADIA_PASADA_A_PASE: {
+    texto: "Pasó una estadía por hora a día, semana o mes",
+    categoria: "tarifas",
+    Icono: Clock3,
+    detalle: (d) => {
+      const pesos = (valor: unknown) => (typeof valor === "number" ? `$ ${valor.toLocaleString("es-AR")}` : "?");
+      return `${d.patente ? `${d.patente}: ` : ""}entró ${d.entrada ?? "?"} · ${pesos(d.importe)} (por hora eran ${pesos(d.importePorHora)})`;
+    },
+  },
+  PASE_ELIMINADO: {
+    texto: "Eliminó una estadía por día, semana o mes",
+    categoria: "tarifas",
+    Icono: Trash2,
+    destructiva: true,
+    detalle: (d) => `${d.patente ?? ""}${typeof d.importe === "number" ? ` · $ ${d.importe.toLocaleString("es-AR")}` : ""}${d.pagado ? " · estaba cobrada" : ""}`,
+  },
   SALIDA_CON_HORA_ANTERIOR: {
     texto: "Registró una salida con la hora en que se fue",
     categoria: "tarifas",

@@ -25,6 +25,9 @@ jest.mock('@/lib/toast', () => ({ toast: { success: jest.fn(), error: jest.fn() 
 jest.mock('@/actions/turnos/estadias-abiertas.action', () => ({ getEstadiasAbiertasTurnoAction: jest.fn().mockResolvedValue([]) }));
 jest.mock('@/actions/turnos/conciliacion.action', () => ({ getConciliacionAction: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/actions/turnos/comparar-conteo.action', () => ({ compararConteoAction: jest.fn() }));
+// «Era por día» en el cobro (PasarAPase).
+jest.mock('@/actions/tickets/corregir-pase.action', () => ({ pasarAPaseAction: jest.fn() }));
+jest.mock('@/actions/tickets/precios-pases.action', () => ({ preciosPasesAction: jest.fn().mockResolvedValue([]) }));
 // El servidor compara con el saldo de la caja del turno: acá, el efectivoDisponible del contexto simulado.
 const esperadoSimulado = async (id: string) => {
   const ctx = (await jest.mocked(getCashContextAction).mock.results.at(-1)?.value)?.context as CashContext | undefined;

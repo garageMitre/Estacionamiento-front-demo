@@ -37,6 +37,9 @@ jest.mock('./cobro-alias', () => ({ CobroAliasPanel: () => null, soltarCobroAlia
 jest.mock('./eliminar-estadia', () => ({ EliminarEstadia: () => null }));
 jest.mock('./plate-camera-scan-button', () => ({ PlateCameraScanButton: () => null }));
 jest.mock('@/lib/toast', () => ({ toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } }));
+// «Era por día» en el cobro (PasarAPase).
+jest.mock('@/actions/tickets/corregir-pase.action', () => ({ pasarAPaseAction: jest.fn() }));
+jest.mock('@/actions/tickets/precios-pases.action', () => ({ preciosPasesAction: jest.fn().mockResolvedValue([]) }));
 
 // La salida de una estadía que ingresó gratis: el panel compartido de salida (lo abren la lista,
 // el buscador, el lector de tarjetas y la cámara) muestra el vehículo y la permanencia, sin
