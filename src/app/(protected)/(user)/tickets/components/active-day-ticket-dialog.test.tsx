@@ -132,6 +132,16 @@ test('muestra desde cuándo está con la hora en que se cargó y vence a la mism
   expect(screen.getByText(/08\/10 · 14:35/)).toBeInTheDocument();
   expect(screen.getByText('15/10/2026')).toBeInTheDocument();
 });
+test('vencida esta mañana dice «Venció hoy» con la hora, no «ayer»', async () => {
+  // Desde hace 3 días y 2 horas, por 3 días: venció hoy hace 2 horas (salvo pasada la medianoche).
+  const desde = new Date(Date.now() - (3 * 24 + 2) * 60 * 60 * 1000);
+  const vence = new Date(desde.getTime() + 3 * 24 * 60 * 60 * 1000);
+  const hora = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }).format(vence);
+  const mismoDia = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(d);
+  render(<ActiveDayTicketDialog registration={{ ...registration, ticketTimeType: 'DIA', days: 3, desde: desde.toISOString(), createdAt: new Date().toISOString() }} open onOpenChange={jest.fn()} />);
+  const esperado = mismoDia(vence) === mismoDia(new Date()) ? `Venció hoy a las ${hora}` : `Venció ayer a las ${hora}`;
+  expect(screen.getByText(new RegExp(esperado))).toBeInTheDocument();
+});
 test('Corregir pone desde cuándo está (ayer) y se ve enseguida, con la carga original', async () => {
   const ayer = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const cargada = new Date().toISOString();
@@ -153,6 +163,21 @@ test('Corregir pone desde cuándo está (ayer) y se ve enseguida, con la carga o
   expect(new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }).format(desde)).toBe('09:30');
   expect(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(desde)).toBe(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(ayer));
   expect(await screen.findByText(/Se cargó el/)).toBeInTheDocument();
+});
+test('Corregir deja poner un inicio del mes anterior (hasta 90 días atrás)', async () => {
+  const cargada = new Date().toISOString();
+  jest.mocked(corregirPaseAction).mockImplementation(async (_id, cambios) => ({ pase: { ...registration, createdAt: cargada, desde: cambios.desde ?? null } }));
+  render(<ActiveDayTicketDialog registration={{ ...registration, createdAt: cargada }} open onOpenChange={jest.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Corregir patente, tipo o desde cuándo está/ }));
+  fireEvent.click(screen.getByRole('button', { name: /previous month|mes anterior/i }));
+  // El 15 del mes anterior siempre queda dentro de los 90 días.
+  fireEvent.click(within(screen.getByRole('grid')).getByRole('gridcell', { name: '15' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Guardar/ }));
+  await waitFor(() => expect(corregirPaseAction).toHaveBeenCalled());
+  const hoy = new Date();
+  const esperado = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 15);
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date(jest.mocked(corregirPaseAction).mock.calls[0][1].desde!));
+  expect(dia).toBe(`${esperado.getFullYear()}-${String(esperado.getMonth() + 1).padStart(2, '0')}-15`);
 });
 test('Corregir no deja poner un inicio posterior a la carga ni cambiar el tipo de una cobrada', async () => {
   const cargada = new Date(Date.now() - 60 * 60 * 1000).toISOString();

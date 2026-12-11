@@ -32,7 +32,7 @@ import { publicarUltimoCobro } from '@/lib/ultimo-cobro';
 import { BotonMantener } from '@/components/ui/boton-mantener';
 import { useCurrentRole } from '@/hooks/auth/use-current-role';
 import { eliminarPaseAction } from '@/actions/tickets/corregir-pase.action';
-import { horaInicioEstadiaLarga, inicioEstadiaLarga, vencimientoEstadiaLarga } from '@/utils/estadia-larga';
+import { estadiaLargaVencida, horaInicioEstadiaLarga, inicioEstadiaLarga, vencimientoEstadiaLarga } from '@/utils/estadia-larga';
 import { CorregirPase } from './corregir-pase';
 
 
@@ -145,10 +145,15 @@ export function ActiveDayTicketDialog({ registration: registrationProp, open, on
     onOpenChange(false);
     router.refresh();
   };
-  const overdueDays = dueDate
-    ? Math.floor((new Date().setHours(0, 0, 0, 0) - dueDate.getTime()) / (1000 * 60 * 60 * 24))
+  // Vencida desde la hora exacta (estadiaLargaVencida). Los días se cuentan por fecha en Argentina:
+  // la que venció esta mañana «venció hoy», no «hace 0 días».
+  const isOverdue = !!registration && estadiaLargaVencida(registration);
+  const overdueDays = dueDate && isOverdue
+    ? Math.round((Date.parse(fechaAR(new Date())) - Date.parse(fechaAR(dueDate))) / (1000 * 60 * 60 * 24))
     : 0;
-  const isOverdue = !registration?.retired && overdueDays > 0;
+  const vencioCuando = !dueDate ? '' : overdueDays === 0 ? `Venció hoy a las ${horaAR(dueDate)}`
+    : overdueDays === 1 ? `Venció ayer a las ${horaAR(dueDate)}`
+    : `Venció hace ${overdueDays} días`;
 
   const duration =
     registration?.ticketTimeType === 'SEMANA_Y_DIA'
@@ -251,10 +256,10 @@ export function ActiveDayTicketDialog({ registration: registrationProp, open, on
                   <p className="mt-1 text-[14px] font-medium">{[registration.firstNameCustomer, registration.lastNameCustomer].filter(Boolean).join(' ') || 'Sin nombre cargado'}</p>
                   <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-border pt-3 text-xs">
                     <div className="min-w-0"><dt className="text-muted-foreground">Desde</dt><dd className="gm-mono mt-1 text-[14px] font-semibold">{formatDate(inicio ? fechaAR(inicio) : registration.dateNow)}{horaInicio && <span className="text-muted-foreground"> · {horaInicio}</span>}</dd></div>
-                    <div className="min-w-0"><dt className="text-muted-foreground">Vence (estimado)</dt><dd className={`gm-mono mt-1 text-[14px] font-semibold ${isOverdue ? 'text-destructive' : 'text-foreground'}`}>{formatDate(dueDate)}{dueDate && horaInicio && <span className={isOverdue ? '' : 'text-muted-foreground'}> · {horaInicio}</span>}</dd></div>
+                    <div className="min-w-0"><dt className="text-muted-foreground">Vence (estimado)</dt><dd className={`gm-mono mt-1 text-[14px] font-semibold ${isOverdue ? 'text-destructive' : 'text-foreground'}`}>{formatDate(dueDate ? fechaAR(dueDate) : null)}{dueDate && <span className={isOverdue ? '' : 'text-muted-foreground'}> · {horaAR(dueDate)}</span>}</dd></div>
                   </dl>
                   {registration.createdAt && registration.desde && <p className="mt-2 text-[12px] text-muted-foreground">Se cargó el {formatDate(fechaAR(new Date(registration.createdAt)))} a las {horaAR(new Date(registration.createdAt))}{registration.entryOperatorName ? ` · ${registration.entryOperatorName}` : ''}</p>}
-                  {isOverdue && <p className="mt-3 rounded-xl border border-destructive/25 bg-destructive/10 p-2.5 text-xs leading-relaxed text-destructive">Venció hace {overdueDays} día{overdueDays > 1 ? 's' : ''}. No se agrega recargo automático. Cualquier adicional se acuerda y registra aparte.</p>}
+                  {isOverdue && <p className="mt-3 rounded-xl border border-destructive/25 bg-destructive/10 p-2.5 text-xs leading-relaxed text-destructive">{vencioCuando}. No se agrega recargo automático. Cualquier adicional se acuerda y registra aparte.</p>}
                   {registration.description && <details className="mt-3 text-xs text-muted-foreground"><summary className="cursor-pointer py-1 hover:text-foreground">Detalle del ticket</summary><p className="mt-1 break-words leading-relaxed">{registration.description}</p></details>}
                 </section>
                 </details>

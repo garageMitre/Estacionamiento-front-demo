@@ -3,7 +3,7 @@
 // Corregir un pase por día, semana o mes que sigue adentro, como «Corregir» y «¿Entró antes?» en
 // una estadía por hora: la patente, el tipo de vehículo (solo sin cobrar: cambia el precio) y
 // desde cuándo está, si se olvidaron de cargarlo cuando llegó. «Desde» solo va hacia atrás de
-// cuando se cargó, hasta 7 días; el servidor lo vuelve a validar y lo deja en la Actividad.
+// cuando se cargó, hasta 90 días (puede ser de otro mes); el servidor lo vuelve a validar y lo deja en la Actividad.
 //
 // Sin startTransition a propósito, como CorregirEntrada: un error de red iría a la pantalla de
 // error de la app.
@@ -27,7 +27,8 @@ import { formatoHora } from './corregir-entrada';
 dayjs.extend(utc);
 dayjs.extend(timezone);
 const TZ = 'America/Argentina/Buenos_Aires';
-const DIAS_ATRAS = 7;
+// El mismo límite que el servidor (DESDE_MAX_DIAS).
+const DIAS_ATRAS = 90;
 const horaValida = (hora: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(hora);
 
 export function CorregirPase({ pase, onCorregido }: {
@@ -57,7 +58,8 @@ export function CorregirPase({ pase, onCorregido }: {
   };
 
   const ahora = dayjs().tz(TZ);
-  // Los días que se pueden elegir: de 7 días atrás hasta el día en que se cargó.
+  // Los días que se pueden elegir: de 90 días atrás hasta el día en que se cargó. El calendario
+  // abre en el mes del inicio y se pasa a los anteriores con sus flechas.
   const primerDia = ahora.subtract(DIAS_ATRAS, 'day').format('YYYY-MM-DD');
   const ultimoDia = cargada.format('YYYY-MM-DD');
   const desde = horaValida(hora) && dia ? dayjs.tz(`${dia} ${hora}`, 'YYYY-MM-DD HH:mm', TZ) : null;
@@ -67,7 +69,7 @@ export function CorregirPase({ pase, onCorregido }: {
   // Lo que falta, en el botón, como en el resto de las correcciones.
   const falta = hora && !horaValida(hora) ? (hora.length < 5 ? 'Completá HH:MM' : 'Esa hora no existe')
     : desde && desde.isAfter(cargada) ? 'Tiene que ser antes de que se cargara'
-    : desde && ahora.diff(desde, 'day', true) > DIAS_ATRAS ? 'Hasta 7 días atrás'
+    : desde && ahora.diff(desde, 'day', true) > DIAS_ATRAS ? `Hasta ${DIAS_ATRAS} días atrás`
     : null;
   const listo = (cambioPatente || cambioTipo || cambioDesde) && (!cambioTipo || tipoValido) && !falta && !enviando;
 

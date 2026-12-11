@@ -102,7 +102,10 @@ export function PlayaSelector() {
       ) : null}
     </div>
   );
-  if (!varias) return <div className="flex h-11 min-w-0 max-w-[300px] items-center gap-2 rounded-xl px-2">{textos}</div>;
+  // w-full, acá y en el botón de abajo: un <button> con ancho automático toma el de su contenido y
+  // no el lugar que le deja la barra; en un celular chico el nombre largo pasaba por debajo de la
+  // hora en vez de cortarse con «…».
+  if (!varias) return <div className="flex h-11 w-full min-w-0 max-w-[300px] items-center gap-2 rounded-xl px-2">{textos}</div>;
   // Con varias, el menú desplegable de la app (el de la cuenta): el <select> nativo dibujaba la
   // lista en blanco y celeste del navegador. Igual se maneja con teclado.
   return (
@@ -112,7 +115,7 @@ export function PlayaSelector() {
         <button
           type="button"
           aria-label={`Playa en la que estás trabajando: ${nombre}. Cambiar de playa`}
-          className="flex h-11 min-w-0 max-w-[300px] items-center gap-2 rounded-xl px-2 transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow disabled:cursor-wait data-[state=open]:bg-white/[0.07]"
+          className="flex h-11 w-full min-w-0 max-w-[300px] items-center gap-2 rounded-xl px-2 transition-colors hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow disabled:cursor-wait data-[state=open]:bg-white/[0.07]"
         >
           {textos}
           <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />

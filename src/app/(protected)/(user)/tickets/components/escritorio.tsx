@@ -86,6 +86,10 @@ function fechaCorta(fecha: Date, ahora: number) {
   return `${DIAS[f.day()]} ${f.format('DD/MM')}`;
 }
 
+// El vencimiento de una estadía por día, semana o mes con su hora: vence a la hora en que empezó,
+// así que «hoy» solo no dice si ya pasó («Venció hoy 08:47», «Hasta mañana 08:47»).
+const venceCorto = (fecha: Date, ahora: number) => `${fechaCorta(fecha, ahora)} ${dayjs(fecha).tz(TZ).format('HH:mm')}`;
+
 // ── Tarjeta amarilla ──────────────────────────────────────────────────────────
 
 export function TarjetaAdentro({ total, porHora, largas, excedidos, vencidas, turno, filtro, onFiltro }: {
@@ -373,7 +377,7 @@ function TarjetaTablero({ r, minutos, pasado, ahora, onSelect }: { r: TicketRegi
 }
 
 function TarjetaEstadiaLarga({ r, vence, vencida, ahora, onSelect }: { r: TicketRegistrationForDay; vence: Date | null; vencida: boolean; ahora: number; onSelect: (id: string) => void }) {
-  const fecha = vence ? fechaCorta(vence, ahora) : null;
+  const fecha = vence ? venceCorto(vence, ahora) : null;
   return (
     <button
       type="button"
@@ -688,7 +692,7 @@ export function BuscadorRapido({ inputRef, activos, diaActivos, esDiaVencido, re
                     ), esGratuita(op.r.modalidad) ? 'Registrar salida' : 'Cobrar salida');
                   }
                   if (op.tipo === 'larga') {
-                    const fecha = op.vence ? fechaCorta(op.vence, ahora) : null;
+                    const fecha = op.vence ? venceCorto(op.vence, ahora) : null;
                     return fila(op, (
                       <>
                         {op.r.vehiclePlateCustomer ? <PlateChip plate={op.r.vehiclePlateCustomer} size="sm" highlight={texto} /> : <span className="inline-flex h-[33px] min-w-[96px] items-center justify-center rounded-[7px] border-[1.5px] border-dashed border-muted-foreground/60 px-2 text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">Sin patente</span>}

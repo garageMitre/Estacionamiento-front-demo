@@ -56,7 +56,7 @@ import { EliminarEstadia } from './eliminar-estadia';
 import { PasarAPase } from './pasar-a-pase';
 import type { TicketRegistrationForDay } from '@/types/ticket-registration-for-day.type';
 import { PlateCameraScanButton } from './plate-camera-scan-button';
-import { estadiasLargas, useConfirmadas } from './estadias-largas';
+import { estadiasLargas, HORAS_ESTADIA_LARGA, useConfirmadas } from './estadias-largas';
 import { SeFueAntes } from './se-fue-antes';
 import type { EntradaParecida } from './salida-sin-entrada-dialog';
 import { useTurnoPropio } from './use-turno-propio';
@@ -205,7 +205,7 @@ function ResumenEstadia({
               </span>
             </button>
           )}
-          {onPasadaAPase && <PasarAPase summary={summary} onPasada={onPasadaAPase} />}
+          {onPasadaAPase && <PasarAPase summary={summary} onPasada={onPasadaAPase} destacado={summary.elapsedMinutes >= HORAS_ESTADIA_LARGA * 60} />}
           {onEliminada && <EliminarEstadia summary={summary} onEliminada={onEliminada} />}
         </div>
         <div className="my-3 h-px bg-border short:my-2.5" />
