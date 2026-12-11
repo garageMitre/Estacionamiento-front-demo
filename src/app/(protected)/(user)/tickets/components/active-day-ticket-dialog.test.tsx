@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ActiveDayTicketDialog } from './active-day-ticket-dialog';
 import { soltarCobroAlias } from './cobro-alias';
 import { updateTicketRegistrationForDayStatusAction as updateStatus } from '@/actions/tickets/update-ticket-registration-for-day-status.action';
@@ -138,7 +138,12 @@ test('Corregir pone desde cuándo está (ayer) y se ve enseguida, con la carga o
   jest.mocked(corregirPaseAction).mockImplementation(async (_id, cambios) => ({ pase: { ...registration, createdAt: cargada, desde: cambios.desde ?? null } }));
   render(<ActiveDayTicketDialog registration={{ ...registration, createdAt: cargada }} open onOpenChange={jest.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: /Corregir patente, tipo o desde cuándo está/ }));
-  fireEvent.click(screen.getByRole('button', { name: /Ayer/ }));
+  // El día se elige en el calendario (si ayer fue el mes pasado, se va al mes anterior).
+  const calendario = screen.getByRole('grid');
+  const mesAnterior = ayer.getMonth() !== new Date().getMonth();
+  if (mesAnterior) fireEvent.click(screen.getByRole('button', { name: /previous month|mes anterior/i }));
+  const grilla = mesAnterior ? screen.getByRole('grid') : calendario;
+  fireEvent.click(within(grilla).getByRole('gridcell', { name: String(ayer.getDate()) }));
   fireEvent.change(screen.getByLabelText('Hora en que entró'), { target: { value: '0930' } });
   fireEvent.click(screen.getByRole('button', { name: /^Guardar/ }));
   await waitFor(() => expect(corregirPaseAction).toHaveBeenCalled());
@@ -154,7 +159,7 @@ test('Corregir no deja poner un inicio posterior a la carga ni cambiar el tipo d
   render(<ActiveDayTicketDialog registration={{ ...registration, paid: true, createdAt: cargada }} open onOpenChange={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: /Corregir patente, tipo o desde cuándo está/ }));
   expect(screen.getByText(/Ya está cobrada: el tipo cambia el precio/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /Hoy/ }));
+  // Días posteriores a la carga no se pueden elegir; queda el de hoy y una hora después de la carga.
   fireEvent.change(screen.getByLabelText('Hora en que entró'), { target: { value: '2359' } });
   expect(screen.getByRole('button', { name: /Guardar/ })).toBeDisabled();
   expect(screen.getByText('Tiene que ser antes de que se cargara')).toBeInTheDocument();

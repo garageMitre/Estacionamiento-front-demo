@@ -13,7 +13,10 @@ import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
 import timezone from 'dayjs/plugin/timezone';
 import { Clock3, Pencil } from 'lucide-react';
+import { es } from 'date-fns/locale';
 import { VehicleTypeButtons } from '@/components/vehicle-type-options';
+import { Calendar } from '@/components/ui/calendar';
+import { appCalendarClassNames } from '@/components/app-date-picker';
 import { cn } from '@/lib/utils';
 import { corregirPaseAction } from '@/actions/tickets/corregir-pase.action';
 import type { TicketRegistrationForDay } from '@/types/ticket-registration-for-day.type';
@@ -24,7 +27,6 @@ import { formatoHora } from './corregir-entrada';
 dayjs.extend(utc);
 dayjs.extend(timezone);
 const TZ = 'America/Argentina/Buenos_Aires';
-const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const DIAS_ATRAS = 7;
 const horaValida = (hora: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(hora);
 
@@ -55,7 +57,9 @@ export function CorregirPase({ pase, onCorregido }: {
   };
 
   const ahora = dayjs().tz(TZ);
-  const dias = Array.from({ length: DIAS_ATRAS + 1 }, (_, i) => ahora.subtract(i, 'day')).filter((d) => !d.isAfter(cargada, 'day'));
+  // Los días que se pueden elegir: de 7 días atrás hasta el día en que se cargó.
+  const primerDia = ahora.subtract(DIAS_ATRAS, 'day').format('YYYY-MM-DD');
+  const ultimoDia = cargada.format('YYYY-MM-DD');
   const desde = horaValida(hora) && dia ? dayjs.tz(`${dia} ${hora}`, 'YYYY-MM-DD HH:mm', TZ) : null;
   const cambioPatente = !!sanitizePlateInput(patente) && sanitizePlateInput(patente) !== sanitizePlateInput(pase.vehiclePlateCustomer ?? '');
   const cambioTipo = tipo !== pase.vehicleType;
@@ -116,22 +120,18 @@ export function CorregirPase({ pase, onCorregido }: {
             {cambioTipo && <p className="text-xs text-muted-foreground">El precio pasa a la tarifa de este tipo.</p>}
           </>}
       </div>
-      <fieldset className="space-y-1.5">
+      <fieldset className="min-w-0 space-y-1.5">
         <legend className={cn(etiqueta, 'mb-1.5')}>Desde cuándo está</legend>
-        <div role="group" aria-label="Día" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-          {dias.map((d) => {
-            const valor = d.format('YYYY-MM-DD');
-            const elegido = dia === valor;
-            const nombre = d.isSame(ahora, 'day') ? 'Hoy' : d.isSame(ahora.subtract(1, 'day'), 'day') ? 'Ayer' : DIAS_SEMANA[d.day()];
-            return (
-              <button key={valor} type="button" aria-pressed={elegido} disabled={enviando} onClick={() => setDia(valor)}
-                className={cn('flex min-h-12 min-w-[58px] shrink-0 flex-col items-center justify-center rounded-[12px] border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gm-yellow',
-                  elegido ? 'border-gm-yellow bg-gm-yellow/[0.12]' : 'border-white/[0.08] bg-white/[0.03] hover:border-gm-yellow/40')}>
-                <span className="text-[13px] font-semibold text-foreground">{nombre}</span>
-                <span className={cn('gm-mono text-[12px] tabular-nums', elegido ? 'text-gm-yellow' : 'text-muted-foreground')}>{d.format('DD/MM')}</span>
-              </button>
-            );
-          })}
+        {/* El calendario de la app, abierto acá mismo: solo se habilitan los días posibles. Las fechas
+            del calendario son locales; se pasan a «YYYY-MM-DD» sin zona, como el resto de los selectores. */}
+        <div className="rounded-xl border border-white/10 bg-background">
+          <Calendar mode="single" locale={es} weekStartsOn={1} showOutsideDays={false}
+            selected={dia ? dayjs(dia).toDate() : undefined} defaultMonth={dia ? dayjs(dia).toDate() : new Date()}
+            fromMonth={dayjs(primerDia).startOf('month').toDate()} toMonth={dayjs(ultimoDia).endOf('month').toDate()}
+            disabled={(d) => { const v = dayjs(d).format('YYYY-MM-DD'); return v < primerDia || v > ultimoDia; }}
+            onSelect={(d) => { if (d && !enviando) setDia(dayjs(d).format('YYYY-MM-DD')); }}
+            // Los días se achican si el formulario es angosto (celular): siete columnas sin salirse.
+            className="p-1.5" classNames={{ ...appCalendarClassNames, day: cn(appCalendarClassNames.day, 'h-9 w-full max-w-9') }} />
         </div>
         <div className={cn('flex h-12 items-center gap-3 rounded-xl border bg-background px-3 transition-colors focus-within:border-gm-yellow',
           hora && !horaValida(hora) ? 'border-gm-orange/60' : 'border-white/10')}>
